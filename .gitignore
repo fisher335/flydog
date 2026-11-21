@@ -17,3 +17,7 @@ build/android/overlay.json
 build/android/gen/
 # OpenIDEA IDE workspace
 /.openidea/
+
+# mygo build output & dev cache
+/build/
+/.mygo/

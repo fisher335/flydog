@@ -1,0 +1,6 @@
+# Normalize line endings so tooling is stable across platforms:
+# - Go sources as LF (gofmt requires LF; avoids the CRLF false-positive)
+# - Windows batch scripts as CRLF (cmd.exe is happiest with CRLF)
+*.go text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
