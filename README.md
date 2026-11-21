@@ -2,7 +2,7 @@
 
 局域网即时通讯与文件传输工具，**兼容飞鸽传书 / 飞秋（IPMSG）协议**，支持文件夹传输。
 
-基于 **Go + Wails v3 + React + TypeScript** 构建，单文件 exe，无需服务器。
+基于 **Go + MyGo + React + TypeScript** 构建，单文件 exe，无需服务器。
 
 ## 功能
 
@@ -23,11 +23,9 @@
 ## 运行
 
 ```bat
-build.bat release     :: 构建 → bin\neiwangtong.exe
-build.bat debug       :: 调试构建
-build.bat dev         :: 开发模式（前端热重载）
-build.bat package     :: 打包安装程序（需 NSIS）
-build.bat clean       :: 清理产物
+go tool mygo build     :: 构建 → build\windows-amd64\内网通.exe（同时生成安装包）
+go tool mygo dev       :: 开发模式（Vite 热重载）
+go tool mygo generate  :: 只重新生成 TypeScript 客户端
 ```
 
 首次运行需允许防火墙访问 **UDP/TCP 2425、TCP 2426、TCP 2427**；也可右键管理员运行 `firewall.bat` 自动添加规则。
@@ -36,12 +34,11 @@ build.bat clean       :: 清理产物
 
 ## 开发
 
-环境要求：Go 1.26+、Node.js 20+、[Wails v3 CLI](https://v3.wails.io)
+环境要求：Go 1.27.3+、[Bun](https://bun.sh)（前端使用 Vite）
 
 ```bash
-go install github.com/wailsapp/wails/v3/cmd/wails3@latest
-npm --prefix frontend install
-wails3 dev -config ./build/config.yml -port 9245
+cd frontend && bun install && cd ..
+go tool mygo dev
 ```
 
 ```bash
@@ -51,10 +48,11 @@ go test ./internal/...   # 协议层单元测试
 ## 项目结构
 
 ```
-main.go                    Wails 应用入口（窗口 / 托盘 / 单实例 / 关闭到托盘）
+main.go                    MyGo 应用入口（窗口 / 托盘 / 单实例 / 关闭到托盘）
+mygo.json                  MyGo 构建配置（前端、图标、打包）
 appservice.go              前端绑定的服务（引擎控制、配置、历史记录、对话框）
 share*.go                  共享文件夹 HTTP 服务（浏览 / 下载 / 上传）
-internal/ipmsg/            协议层（纯 Go，不依赖 Wails，可独立测试）
+internal/ipmsg/            协议层（纯 Go，可独立测试）
   const.go                 命令字与选项常量
   packet.go                报文编解码
   codec.go                 GB18030 ⇄ UTF-8、文件名转义
@@ -65,7 +63,8 @@ internal/ipmsg/            协议层（纯 Go，不依赖 Wails，可独立测�
   scan.go                  网段扫描
   member.go                成员表
 frontend/src/              React 界面
-build/                     Wails v3 构建资源
+frontend/src/mygo.ts       由 `go tool mygo generate` 生成的 TypeScript 客户端
+build/windows-amd64/       MyGo 构建产物（exe + NSIS 安装包）
 ```
 
 ## 协议参考

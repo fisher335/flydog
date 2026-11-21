@@ -1,7 +1,7 @@
 import {Fragment, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import './App.css';
-import {Events} from '@wailsio/runtime';
-import {App as AppSvc} from '../bindings/neiwangtong';
+import {events} from './mygo';
+import {App as AppSvc} from './bindings/neiwangtong';
 
 const {
     AddPeer,
@@ -40,9 +40,17 @@ const {
     StopShare,
 } = AppSvc;
 
-// Wails v3 delivers a WailsEvent object; unwrap its `.data` payload.
+// MyGo 的事件已经带好 payload，按事件名映射到生成的 events 对象。
 function onEvent(name: string, cb: (data: any) => void): () => void {
-    return Events.On(name, (ev: any) => cb(ev && typeof ev === 'object' && 'data' in ev ? ev.data : ev));
+    const table: Record<string, any> = {
+        members: events.members,
+        message: events.message,
+        transfer: events.transfer,
+        'engine:error': events.engineError,
+        'engine:log': events.engineLog,
+    };
+    const e = table[name];
+    return e ? e.on(cb) : () => {};
 }
 
 interface Member {

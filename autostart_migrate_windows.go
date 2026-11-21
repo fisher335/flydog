@@ -7,24 +7,16 @@ import (
 	"log"
 	"strings"
 
-	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/egoist/mygo"
 	"golang.org/x/sys/windows/registry"
 )
 
-const (
-	legacyAutostartValue = "flydog"
-	autostartValue       = "neiwangtong"
-)
+const legacyAutostartValue = "flydog"
 
 // migrateLegacyAutostart carries an existing "launch at login" preference
-// across the rename. Wails names the registry value after the application
-// name, so the old "flydog" value would otherwise keep launching the old
-// binary (or silently vanish from the new app's settings).
+// across the rename. The old "flydog" Run value would otherwise keep
+// launching the old binary (or silently vanish from the new app's settings).
 func migrateLegacyAutostart() {
-	app := application.Get()
-	if app == nil || app.Autostart == nil {
-		return
-	}
 	key, err := registry.OpenKey(registry.CURRENT_USER,
 		`Software\Microsoft\Windows\CurrentVersion\Run`,
 		registry.QUERY_VALUE|registry.SET_VALUE)
@@ -40,12 +32,12 @@ func migrateLegacyAutostart() {
 	if !strings.Contains(strings.ToLower(cmd), "flydog") {
 		return
 	}
-	if err := app.Autostart.EnableWithOptions(application.AutostartOptions{
-		Identifier: autostartValue,
-		Arguments:  []string{"--hidden"},
-	}); err != nil {
-		log.Printf("[autostart] 迁移旧自启动项失败: %v", err)
-		return
+	// Keep the preference, now registered by MyGo under the new name.
+	if !mygo.App.OpenAtLogin() {
+		if err := mygo.App.SetOpenAtLogin(true); err != nil {
+			log.Printf("[autostart] 迁移旧自启动项失败: %v", err)
+			return
+		}
 	}
 	if err := key.DeleteValue(legacyAutostartValue); err != nil && !errors.Is(err, registry.ErrNotExist) {
 		log.Printf("[autostart] 删除旧自启动项失败: %v", err)

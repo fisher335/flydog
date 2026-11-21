@@ -16,7 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/transfer"
 )
 
 const (
@@ -151,23 +152,12 @@ func (a *App) OpenURL(raw string) error {
 	if !strings.HasPrefix(raw, "http://") && !strings.HasPrefix(raw, "https://") {
 		return errors.New("无效的链接")
 	}
-	app := application.Get()
-	if app == nil || app.Browser == nil {
-		return errors.New("当前环境无法打开浏览器")
-	}
-	return app.Browser.OpenURL(raw)
+	return mygo.Shell.OpenExternal(raw)
 }
 
 // CopyText writes text to the system clipboard.
 func (a *App) CopyText(text string) error {
-	app := application.Get()
-	if app == nil || app.Clipboard == nil {
-		return errors.New("当前环境不支持剪贴板")
-	}
-	if !app.Clipboard.SetText(text) {
-		return errors.New("复制失败")
-	}
-	return nil
+	return mygo.Clipboard.Write(transfer.TextData(text))
 }
 
 func newShareToken() (string, error) {

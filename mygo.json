@@ -1,0 +1,12 @@
+{
+  "name": "内网通",
+  "slug": "neiwangtong",
+  "identifier": "com.neiwangtong.app",
+  "version": "0.1.0",
+  "devUrl": "http://127.0.0.1:5173",
+  "devCommand": "cd frontend && bun run dev",
+  "buildCommand": "cd frontend && bun run build",
+  "frontendDist": "frontend/dist",
+  "bindings": "frontend/src/mygo.ts",
+  "out": "build"
+}

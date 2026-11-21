@@ -1,9 +1,7 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -13,7 +11,7 @@ import (
 
 	"neiwangtong/internal/ipmsg"
 
-	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/egoist/mygo"
 )
 
 // App is the service exposed to the frontend.
@@ -21,7 +19,8 @@ type App struct {
 	mu      sync.Mutex
 	engine  *ipmsg.Engine
 	logPath string
-	window  *application.WebviewWindow
+	window  *mygo.Window
+	tray    *mygo.Tray
 
 	shareMu sync.Mutex
 	share   *shareServer
@@ -37,8 +36,8 @@ func NewApp() *App {
 	return a
 }
 
-// ServiceStartup is called by Wails when the service starts.
-func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
+// startup runs once the app is ready; `mygo generate` never reaches it.
+func (a *App) startup() {
 	logPath := filepath.Join(os.TempDir(), "neiwangtong.log")
 	if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
 		log.SetOutput(f)
@@ -47,17 +46,18 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 	migrateLegacyData()
 	migrateLegacyAutostart()
 	log.Printf("==== 内网通 启动 %s ====", time.Now().Format("2006-01-02 15:04:05"))
-	return nil
 }
 
-// ServiceShutdown is called by Wails when the app is closing.
-func (a *App) ServiceShutdown() error {
-	a.Stop()
-	a.StopShare()
-	return nil
-}
+func (a *App) setWindow(w *mygo.Window) { a.window = w }
 
-func (a *App) setWindow(w *application.WebviewWindow) { a.window = w }
+func (a *App) setTray(t *mygo.Tray) { a.tray = t }
+
+func (a *App) destroyTray() {
+	if a.tray != nil {
+		a.tray.Destroy()
+		a.tray = nil
+	}
+}
 
 func (a *App) showWindow() {
 	if a.window == nil {
@@ -73,40 +73,25 @@ func (a *App) markQuit() { a.quitting.Store(true) }
 
 // GetAutostart reports whether 内网通 is registered to launch at login.
 func (a *App) GetAutostart() bool {
-	app := application.Get()
-	if app == nil || app.Autostart == nil {
-		return false
-	}
-	on, err := app.Autostart.IsEnabled()
-	if err != nil {
-		return false
-	}
-	return on
+	return mygo.App.OpenAtLogin()
 }
 
 // SetAutostart registers or removes the login-launch entry. When enabled the
-// app starts hidden in the system tray.
+// app starts hidden in the system tray (see App.WasOpenedAtLogin).
 func (a *App) SetAutostart(enabled bool) error {
-	app := application.Get()
-	if app == nil || app.Autostart == nil {
-		return errors.New("当前平台不支持开机自启")
-	}
-	if enabled {
-		return app.Autostart.EnableWithOptions(application.AutostartOptions{
-			// The app name is Chinese, so give the registry value a stable
-			// ASCII identifier instead of Wails' derived slug.
-			Identifier: "neiwangtong",
-			Arguments:  []string{"--hidden"},
-		})
-	}
-	return app.Autostart.Disable()
+	return mygo.App.SetOpenAtLogin(enabled)
 }
 
-func emit(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
-}
+// Events carried to the frontend. `mygo generate` writes them to
+// frontend/src/mygo.ts as events.members, events.message, events.transfer,
+// events.engineError and events.engineLog.
+var (
+	MembersEvent     = mygo.NewEvent[[]ipmsg.Member]("members")
+	MessageEvent     = mygo.NewEvent[ipmsg.Message]("message")
+	TransferEvent    = mygo.NewEvent[ipmsg.Transfer]("transfer")
+	EngineErrorEvent = mygo.NewEvent[string]("engine:error")
+	EngineLogEvent   = mygo.NewEvent[string]("engine:log")
+)
 
 // LogPath returns the diagnostics log file path.
 func (a *App) LogPath() string { return a.logPath }
@@ -349,11 +334,11 @@ func (a *App) Start(name, downloadDir string, autoReceive bool) error {
 		AutoReceive: autoReceive,
 		Port:        ipmsg.Port,
 	}, ipmsg.Callbacks{
-		OnMembers:  func(ev ipmsg.MemberEvent) { emit("members", ev.Members) },
-		OnMessage:  func(m ipmsg.Message) { emit("message", m) },
-		OnTransfer: func(t ipmsg.Transfer) { emit("transfer", t) },
-		OnError:    func(s string) { emit("engine:error", s) },
-		OnLog:      func(s string) { emit("engine:log", s) },
+		OnMembers:  func(ev ipmsg.MemberEvent) { _ = MembersEvent.Broadcast(ev.Members) },
+		OnMessage:  func(m ipmsg.Message) { _ = MessageEvent.Broadcast(m) },
+		OnTransfer: func(t ipmsg.Transfer) { _ = TransferEvent.Broadcast(t) },
+		OnError:    func(s string) { _ = EngineErrorEvent.Broadcast(s) },
+		OnLog:      func(s string) { _ = EngineLogEvent.Broadcast(s) },
 	})
 	if err := e.Start(); err != nil {
 		log.Printf("[app] 启动失败: %v", err)
@@ -472,20 +457,29 @@ func (a *App) OpenYou(ip string, port int) error {
 
 // PickFiles opens a native multi-file picker.
 func (a *App) PickFiles() ([]string, error) {
-	return application.Get().Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
-		Title:                   "选择要发送的文件",
-		CanChooseFiles:          true,
-		AllowsMultipleSelection: true,
-	}).PromptForMultipleSelection()
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Title:    "选择要发送的文件",
+		Multiple: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return paths, nil
 }
 
 // PickFolder opens a native folder picker.
 func (a *App) PickFolder() (string, error) {
-	return application.Get().Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
-		Title:                "选择要发送的文件夹",
-		CanChooseDirectories: true,
-		CanChooseFiles:       false,
-	}).PromptForSingleSelection()
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Title:     "选择要发送的文件夹",
+		Directory: true,
+	})
+	if err != nil {
+		return "", err
+	}
+	if len(paths) == 0 {
+		return "", nil
+	}
+	return paths[0], nil
 }
 
 // OpenDownloadDir opens the download folder in the system file manager.
@@ -493,5 +487,5 @@ func (a *App) OpenDownloadDir(dir string) error {
 	if dir == "" {
 		dir = defaultDownloadDir()
 	}
-	return application.Get().Env.OpenFileManager(dir, false)
+	return mygo.Shell.OpenPath(dir)
 }
