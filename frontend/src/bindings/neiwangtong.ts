@@ -17,6 +17,7 @@ export const App = {
     NightOffLastRuns: Gen.nightOffLastRuns,
     NightOffNow: Gen.nightOffNow,
     NightOffStatus: Gen.nightOffStatus,
+    OpenChat: Gen.openChat,
     OpenDownloadDir: Gen.openDownloadDir,
     OpenURL: Gen.openURL,
     OpenYou: Gen.openYou,

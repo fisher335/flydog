@@ -224,7 +224,7 @@ function Icon({name, size = 16}: {name: IconName; size?: number}) {
     );
 }
 
-const DEFAULT_GROUP = '内网通联系人';
+const DEFAULT_GROUP = '我的好友';
 
 function peerKey(m: Member): string {
     return `${m.ip}:${m.port}`;
@@ -236,7 +236,7 @@ function hashHue(s: string): number {
     return h % 360;
 }
 
-const AVATAR_COUNT = 24;
+const AVATAR_COUNT = 12;
 
 function hashIndex(name: string): number {
     return hashHue(name || '?') % AVATAR_COUNT;
@@ -255,7 +255,7 @@ const AVATAR_PALETTES: [string, string][] = [
     ['#0f766e', '#14b8a6'],
 ];
 
-function BuiltinAvatar({index, size}: {index: number; size: number}) {
+export function BuiltinAvatar({index, size}: {index: number; size: number}) {
     const i = ((index % AVATAR_COUNT) + AVATAR_COUNT) % AVATAR_COUNT;
     const [c1, c2] = AVATAR_PALETTES[i % AVATAR_PALETTES.length];
     const shape = i % 6;
@@ -315,6 +315,145 @@ function BuiltinAvatar({index, size}: {index: number; size: number}) {
     );
 }
 
+export function Penguin({size}: {size: number}) {
+    return (
+        <svg width={size} height={size} viewBox="0 0 64 64" style={{display: 'block'}}>
+            <ellipse cx="32" cy="37" rx="19" ry="21" fill="#2b2b33" />
+            <ellipse cx="32" cy="41" rx="12" ry="15" fill="#f7f7fa" />
+            <circle cx="32" cy="20" r="13" fill="#2b2b33" />
+            <circle cx="27" cy="18" r="3.4" fill="#ffffff" />
+            <circle cx="37" cy="18" r="3.4" fill="#ffffff" />
+            <circle cx="28" cy="19" r="1.5" fill="#15151a" />
+            <circle cx="36" cy="19" r="1.5" fill="#15151a" />
+            <path d="M27.5 23.5 L36.5 23.5 L32 28.5 Z" fill="#f2a33c" />
+            <path d="M20 30 q12 6 24 0 l0 4.5 q-12 6 -24 0 Z" fill="#2f7bd0" />
+            <ellipse cx="25" cy="57" rx="6" ry="2.8" fill="#f2a33c" />
+            <ellipse cx="39" cy="57" rx="6" ry="2.8" fill="#f2a33c" />
+        </svg>
+    );
+}
+
+const CARTOON_BG = ['#cfe3f7', '#ffe8c7', '#ffe0d0', '#d6f0d0', '#eaf7c0', '#f0e0c0', '#fbd6e4', '#d6ecfb', '#fbd9e6', '#e3d6f7', '#ffe6c7', '#e6e6f0'];
+
+function CartoonAvatar({index, size}: {index: number; size: number}) {
+    const i = ((index % 12) + 12) % 12;
+    return (
+        <svg width={size} height={size} viewBox="0 0 64 64" style={{display: 'block'}}>
+            <rect width="64" height="64" rx="10" fill={CARTOON_BG[i]} />
+            {i === 0 && (<g>
+                <ellipse cx="32" cy="38" rx="17" ry="19" fill="#2b2b33" />
+                <ellipse cx="32" cy="42" rx="11" ry="13" fill="#ffffff" />
+                <circle cx="32" cy="22" r="12" fill="#2b2b33" />
+                <circle cx="28" cy="20" r="3" fill="#ffffff" />
+                <circle cx="36" cy="20" r="3" fill="#ffffff" />
+                <circle cx="29" cy="21" r="1.4" fill="#15151a" />
+                <circle cx="35" cy="21" r="1.4" fill="#15151a" />
+                <path d="M28 25 L36 25 L32 29 Z" fill="#f2a33c" />
+            </g>)}
+            {i === 1 && (<g>
+                <path d="M18 22 L24 10 L30 22 Z" fill="#f2a33c" />
+                <path d="M46 22 L40 10 L34 22 Z" fill="#f2a33c" />
+                <circle cx="32" cy="34" r="16" fill="#f2a33c" />
+                <circle cx="26" cy="33" r="2.4" fill="#3a2a1a" />
+                <circle cx="38" cy="33" r="2.4" fill="#3a2a1a" />
+                <path d="M32 37 l-3 4 h6 z" fill="#d17a2a" />
+                <path d="M14 34 h9 M14 38 h9 M50 34 h-9 M50 38 h-9" stroke="#7a5a3a" strokeWidth="1.2" />
+            </g>)}
+            {i === 2 && (<g>
+                <path d="M16 20 L26 8 L34 20 Z" fill="#e8703a" />
+                <path d="M48 20 L38 8 L30 20 Z" fill="#e8703a" />
+                <circle cx="32" cy="34" r="16" fill="#e8703a" />
+                <path d="M32 44 l-7 -9 h14 z" fill="#ffffff" />
+                <circle cx="26" cy="32" r="2.4" fill="#3a1a0a" />
+                <circle cx="38" cy="32" r="2.4" fill="#3a1a0a" />
+                <circle cx="32" cy="42" r="2.2" fill="#3a1a0a" />
+            </g>)}
+            {i === 3 && (<g>
+                <circle cx="32" cy="34" r="17" fill="#ffffff" />
+                <circle cx="18" cy="20" r="6" fill="#222222" />
+                <circle cx="46" cy="20" r="6" fill="#222222" />
+                <ellipse cx="26" cy="32" rx="4" ry="5" fill="#222222" />
+                <ellipse cx="38" cy="32" rx="4" ry="5" fill="#222222" />
+                <circle cx="26" cy="32" r="1.6" fill="#ffffff" />
+                <circle cx="38" cy="32" r="1.6" fill="#ffffff" />
+                <circle cx="32" cy="41" r="2.6" fill="#222222" />
+            </g>)}
+            {i === 4 && (<g>
+                <circle cx="22" cy="22" r="6" fill="#5bbf5b" />
+                <circle cx="42" cy="22" r="6" fill="#5bbf5b" />
+                <circle cx="32" cy="36" r="16" fill="#5bbf5b" />
+                <circle cx="22" cy="22" r="3.2" fill="#ffffff" />
+                <circle cx="42" cy="22" r="3.2" fill="#ffffff" />
+                <circle cx="22" cy="22" r="1.5" fill="#123322" />
+                <circle cx="42" cy="22" r="1.5" fill="#123322" />
+                <path d="M22 42 q10 8 20 0" stroke="#2a5a2a" strokeWidth="2" fill="none" />
+            </g>)}
+            {i === 5 && (<g>
+                <circle cx="17" cy="20" r="6" fill="#b07a4a" />
+                <circle cx="47" cy="20" r="6" fill="#b07a4a" />
+                <circle cx="32" cy="34" r="17" fill="#b07a4a" />
+                <ellipse cx="32" cy="41" rx="9" ry="7" fill="#e8c9a0" />
+                <circle cx="26" cy="31" r="2.2" fill="#2a1a0a" />
+                <circle cx="38" cy="31" r="2.2" fill="#2a1a0a" />
+                <ellipse cx="32" cy="39" rx="3" ry="2" fill="#2a1a0a" />
+            </g>)}
+            {i === 6 && (<g>
+                <ellipse cx="24" cy="16" rx="5" ry="12" fill="#ffffff" />
+                <ellipse cx="40" cy="16" rx="5" ry="12" fill="#ffffff" />
+                <ellipse cx="24" cy="16" rx="2.4" ry="8" fill="#f6a6c1" />
+                <ellipse cx="40" cy="16" rx="2.4" ry="8" fill="#f6a6c1" />
+                <circle cx="32" cy="36" r="15" fill="#ffffff" />
+                <circle cx="27" cy="34" r="2" fill="#3a2a3a" />
+                <circle cx="37" cy="34" r="2" fill="#3a2a3a" />
+                <path d="M32 39 l-2.5 3 h5 z" fill="#f6a6c1" />
+            </g>)}
+            {i === 7 && (<g>
+                <path d="M20 24 l6 -6 4 6" fill="#ffd93b" />
+                <circle cx="32" cy="36" r="16" fill="#ffd93b" />
+                <circle cx="27" cy="33" r="2" fill="#5a4a10" />
+                <circle cx="37" cy="33" r="2" fill="#5a4a10" />
+                <path d="M32 38 l-4 4 h8 z" fill="#f28c28" />
+                <path d="M16 44 l-6 4 M48 44 l6 4" stroke="#e0b000" strokeWidth="2" />
+            </g>)}
+            {i === 8 && (<g>
+                <path d="M18 22 l4 -8 6 8 z" fill="#f7a8c4" />
+                <path d="M46 22 l-4 -8 -6 8 z" fill="#f7a8c4" />
+                <circle cx="32" cy="34" r="16" fill="#f7a8c4" />
+                <ellipse cx="32" cy="40" rx="8" ry="6" fill="#f28fb4" />
+                <circle cx="28" cy="40" r="1.6" fill="#7a2a4a" />
+                <circle cx="36" cy="40" r="1.6" fill="#7a2a4a" />
+                <circle cx="24" cy="30" r="2" fill="#7a2a4a" />
+                <circle cx="40" cy="30" r="2" fill="#7a2a4a" />
+            </g>)}
+            {i === 9 && (<g>
+                <path d="M18 22 l4 -8 6 8 z" fill="#8a63c9" />
+                <path d="M46 22 l-4 -8 -6 8 z" fill="#8a63c9" />
+                <circle cx="32" cy="36" r="16" fill="#8a63c9" />
+                <circle cx="26" cy="32" r="5" fill="#ffffff" />
+                <circle cx="38" cy="32" r="5" fill="#ffffff" />
+                <circle cx="26" cy="32" r="2.2" fill="#2a1a3a" />
+                <circle cx="38" cy="32" r="2.2" fill="#2a1a3a" />
+                <path d="M32 36 l-4 4 h8 z" fill="#f2a33c" />
+            </g>)}
+            {i === 10 && (<g>
+                <path d="M20 24 l3 -7 4 7 M30 20 l3 -7 4 7 M40 24 l3 -7 4 7" fill="#2f8a3a" />
+                <circle cx="32" cy="36" r="15" fill="#4fae5a" />
+                <circle cx="27" cy="34" r="2.2" fill="#123322" />
+                <circle cx="37" cy="34" r="2.2" fill="#123322" />
+                <path d="M24 42 q8 6 16 0" stroke="#2a5a2a" strokeWidth="2" fill="none" />
+            </g>)}
+            {i === 11 && (<g>
+                <rect x="24" y="12" width="16" height="8" rx="3" fill="#9aa3b2" />
+                <line x1="32" y1="8" x2="32" y2="12" stroke="#7a8494" strokeWidth="2" />
+                <rect x="16" y="20" width="32" height="26" rx="6" fill="#9aa3b2" />
+                <circle cx="26" cy="33" r="3" fill="#2f7bd0" />
+                <circle cx="38" cy="33" r="3" fill="#2f7bd0" />
+                <rect x="26" y="40" width="12" height="3" rx="1.5" fill="#5a6472" />
+            </g>)}
+        </svg>
+    );
+}
+
 function Avatar({src, name, size, className}: {src?: string; name: string; size: number; className?: string}) {
     const cls = 'avatar' + (className ? ' ' + className : '');
     if (src && src.startsWith('data:')) {
@@ -329,7 +468,7 @@ function Avatar({src, name, size, className}: {src?: string; name: string; size:
     }
     return (
         <div className={cls} style={{width: size, height: size}}>
-            <BuiltinAvatar index={idx} size={size} />
+            <CartoonAvatar index={idx} size={size} />
         </div>
     );
 }
@@ -401,23 +540,95 @@ function renderText(text: string): ReactNode {
 // per beep silently stops the sound after ~6 notifications. Keep one instead.
 let audioCtx: any = null;
 
+function playSound(name: string, fallback: () => void): void {
+    try {
+        const a = new Audio('/sounds/' + name);
+        const p = a.play();
+        if (p && typeof p.then === 'function') {
+            p.then(() => {}).catch(() => fallback());
+        } else {
+            fallback();
+        }
+    } catch {
+        fallback();
+    }
+}
+
 function beep(): void {
     try {
         const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
         if (!audioCtx) audioCtx = new Ctx();
         const ctx = audioCtx;
         if (ctx.state === 'suspended') ctx.resume();
+        const t = ctx.currentTime;
         const o = ctx.createOscillator();
         const g = ctx.createGain();
         o.connect(g);
         g.connect(ctx.destination);
-        o.type = 'sine';
-        o.frequency.value = 880;
-        g.gain.setValueAtTime(0.0001, ctx.currentTime);
-        g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + 0.01);
-        g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.35);
-        o.start();
-        o.stop(ctx.currentTime + 0.36);
+        o.type = 'square';
+        o.frequency.value = 1050;
+        // Three quick blips: a classic "di-di-di" inbound-message cue (original).
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.18, t + 0.005);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
+        g.gain.setValueAtTime(0.0001, t + 0.12);
+        g.gain.exponentialRampToValueAtTime(0.18, t + 0.125);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.195);
+        g.gain.setValueAtTime(0.0001, t + 0.24);
+        g.gain.exponentialRampToValueAtTime(0.18, t + 0.245);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.315);
+        o.start(t);
+        o.stop(t + 0.33);
+    } catch {
+        /* ignore */
+    }
+}
+
+function onlineSound(): void {
+    try {
+        const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
+        if (!audioCtx) audioCtx = new Ctx();
+        const ctx = audioCtx;
+        if (ctx.state === 'suspended') ctx.resume();
+        const t = ctx.currentTime;
+        const note = (freq: number, start: number, dur: number) => {
+            const o = ctx.createOscillator();
+            const g = ctx.createGain();
+            o.type = 'triangle';
+            o.frequency.value = freq;
+            o.connect(g);
+            g.connect(ctx.destination);
+            g.gain.setValueAtTime(0.0001, start);
+            g.gain.exponentialRampToValueAtTime(0.16, start + 0.01);
+            g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+            o.start(start);
+            o.stop(start + dur + 0.02);
+        };
+        note(660, t, 0.12);
+        note(990, t + 0.12, 0.16);
+    } catch {
+        /* ignore */
+    }
+}
+
+function clickSound(): void {
+    try {
+        const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
+        if (!audioCtx) audioCtx = new Ctx();
+        const ctx = audioCtx;
+        if (ctx.state === 'suspended') ctx.resume();
+        const t = ctx.currentTime;
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = 'square';
+        o.frequency.setValueAtTime(1500, t);
+        o.frequency.exponentialRampToValueAtTime(700, t + 0.05);
+        o.connect(g);
+        g.connect(ctx.destination);
+        g.gain.setValueAtTime(0.10, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+        o.start(t);
+        o.stop(t + 0.07);
     } catch {
         /* ignore */
     }
@@ -432,6 +643,9 @@ function sysNotify(title: string, body: string): void {
         /* ignore */
     }
 }
+
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
+const CHAT_PEER = new URLSearchParams(location.search).get('chat');
 
 function App() {
     const [running, setRunning] = useState(false);
@@ -488,7 +702,7 @@ function App() {
     const [theme, setTheme] = useState<string>(() => {
         // Keep the theme chosen before the rename, then store it under the
         // new key from now on.
-        return localStorage.getItem('neiwangtong.theme') || localStorage.getItem('flydog.theme') || 'light';
+        return localStorage.getItem('neiwangtong.theme') || localStorage.getItem('flydog.theme') || 'retro';
     });
 
     const seq = useRef(0);
@@ -506,6 +720,12 @@ function App() {
     useEffect(() => {
         selectedRef.current = selectedKey;
     }, [selectedKey]);
+
+    const wasRunning = useRef(false);
+    useEffect(() => {
+        if (running && !wasRunning.current) playSound('online.wav', onlineSound);
+        wasRunning.current = running;
+    }, [running]);
 
     useEffect(() => {
         cfgRef.current = {
@@ -548,14 +768,21 @@ function App() {
         const onBlur = () => (focusRef.current = false);
         window.addEventListener('focus', onFocus);
         window.addEventListener('blur', onBlur);
+        const onPointerDown = (e: PointerEvent) => {
+            const t = e.target as HTMLElement | null;
+            if (t && t.closest('button, .contact, .rail-tab, .qqbtn, .settings-tab')) playSound('click.mp3', clickSound);
+        };
+        document.addEventListener('pointerdown', onPointerDown);
         return () => {
             window.removeEventListener('focus', onFocus);
             window.removeEventListener('blur', onBlur);
+            document.removeEventListener('pointerdown', onPointerDown);
         };
     }, []);
 
     useEffect(() => {
         if (bootRef.current) return;
+        if (CHAT_PEER) setSelectedKey(CHAT_PEER);
         bootRef.current = true;
         (async () => {
             try {
@@ -694,7 +921,7 @@ function App() {
             if (kind === 'knock') {
                 triggerShake();
                 addToast(`🪟 ${peer.name || peer.ip}`, '戳了你一下');
-                beep();
+                playSound('msg.wav', beep);
                 return;
             }
             const active = selectedRef.current === key && focusRef.current;
@@ -702,7 +929,7 @@ function App() {
                 setUnread((u) => ({...u, [key]: (u[key] || 0) + 1}));
                 const body = kind === 'image' ? '[图片]' : m.text || '[新消息]';
                 addToast(peer.name || peer.ip, body.slice(0, 80));
-                beep();
+                playSound('msg.wav', beep);
                 sysNotify(peer.name || '内网通', body.slice(0, 120));
             }
         });
@@ -1196,10 +1423,11 @@ function App() {
                 key={key}
                 className={'contact' + (key === selectedKey ? ' active' : '')}
                 title={`${m.name || m.ip}\n${m.ip}${m.host ? '  ' + m.host : ''}`}
-                onClick={() => selectPeer(m)}
+                onClick={() => { if (IS_ANDROID) selectPeer(m); }}
+                onDoubleClick={IS_ANDROID ? undefined : () => AppSvc.OpenChat(key)}
             >
                 <div className="avatar-wrap">
-                    <Avatar name={m.name} size={38} />
+                    <Avatar name={m.name} size={28} />
                     <span className={'presence' + (m.absence ? ' off' : '')} />
                 </div>
                 <div className="contact-info">
@@ -1220,7 +1448,11 @@ function App() {
         adapters.find((a) => String(a.index) === nightOffAdapter)?.name || nightOffAdapter || '未选择';
 
     return (
-        <div className={'app' + (shake ? ' shake' : '')}>
+        <div className={'app' + (selected ? ' has-chat' : '') + (CHAT_PEER ? ' chatmode' : ' listmode') + (shake ? ' shake' : '')}>
+            <nav className="fnrail">
+                <button className="rail-tab active" title="好友"><Icon name="user" size={20} /></button>
+                <button className="rail-tab" title="传输" onClick={() => setShowTransfers((v) => !v)}><Icon name="share" size={20} /></button>
+            </nav>
             <aside className="sidebar">
                 <div className="me">
                     <button className="me-avatar-btn" title="点击更换头像" onClick={() => setShowAvatars(true)}>
@@ -1243,23 +1475,12 @@ function App() {
                         </div>
                     </div>
                     <button
-                        className={'power' + (running ? ' on' : '')}
-                        title={running ? '点击停止' : '点击启动'}
-                        aria-label={running ? '停止服务' : '启动服务'}
-                        onClick={toggle}
-                    >
-                        <Icon name="power" size={15} />
-                    </button>
-                    <button
                         className="icon-btn"
-                        title={theme === 'dark' ? '切换到浅色' : '切换到深色'}
+                        title="切换主题（浅色 / 经典 / 深色）"
                         aria-label="切换主题"
-                        onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+                        onClick={() => setTheme((t) => (t === 'light' ? 'retro' : t === 'retro' ? 'dark' : 'light'))}
                     >
-                        <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={16} />
-                    </button>
-                    <button className="icon-btn" title="设置" aria-label="设置" onClick={() => setShowSettings(true)}>
-                        <Icon name="settings" size={16} />
+                        <Icon name={theme === 'retro' ? 'settings' : theme === 'dark' ? 'sun' : 'moon'} size={16} />
                     </button>
                 </div>
 
@@ -1279,7 +1500,7 @@ function App() {
                             {g.members.map(contactRow)}
                         </Fragment>
                     ))}
-                    {filteredHistory.length > 0 && <div className="list-section">历史会话</div>}
+                    {filteredHistory.length > 0 && <div className="list-section">陌生人</div>}
                     {filteredHistory.map((m) => {
                         const key = peerKey(m);
                         const n = unread[key] || 0;
@@ -1287,10 +1508,11 @@ function App() {
                             <div
                                 key={key}
                                 className={'contact offline' + (key === selectedKey ? ' active' : '')}
-                                onClick={() => selectPeer(m, true)}
+                                onClick={() => { if (IS_ANDROID) selectPeer(m, true); }}
+                                onDoubleClick={IS_ANDROID ? undefined : () => AppSvc.OpenChat(key)}
                             >
                                 <div className="avatar-wrap">
-                                    <Avatar name={m.name} size={38} />
+                                    <Avatar name={m.name} size={28} />
                                     <span className="presence off" />
                                 </div>
                                 <div className="contact-info">
@@ -1310,11 +1532,17 @@ function App() {
                     })}
                 </div>
 
-                <div className="sidebar-actions">
-                    <button onClick={refresh} disabled={!running}>
-                        <Icon name="refresh" size={14} />
-                        刷新在线用户
+                <div className="sidebar-actions qqtoolbar">
+                    <button className="qqbtn" onClick={refresh} disabled={!running} title="查找用户">
+                        <Icon name="refresh" size={15} /><span>查找用户</span>
                     </button>
+                    <button className="qqbtn" onClick={() => setShowSettings(true)} title="设置">
+                        <Icon name="settings" size={15} /><span>设置</span>
+                    </button>
+                    <button className="qqbtn" onClick={toggle} title={running ? '离线' : '上线'}>
+                        <Icon name="power" size={15} /><span>{running ? '离线' : '上线'}</span>
+                    </button>
+                    <div className="qqlogo">内网通 · 经典版</div>
                 </div>
             </aside>
 
@@ -1322,6 +1550,13 @@ function App() {
                 {selected ? (
                     <>
                         <header className="chat-head">
+                            <button
+                                className="back-btn"
+                                onClick={() => setSelectedKey('')}
+                                aria-label="返回联系人列表"
+                            >
+                                <Icon name="chevronLeft" size={20} />
+                            </button>
                             <div className="avatar-wrap">
                                 <Avatar name={selected.name} size={36} />
                                 <span className={'presence' + (selected.absence ? ' off' : '')} />
@@ -1437,12 +1672,14 @@ function App() {
                             </footer>
                         ) : (
                             <footer className="composer">
+                                <div className="composer-toolbar">
+                                    <button className="tool-btn" title="表情" onClick={() => setEmojiOpen((v) => !v)}>😊</button>
+                                    <button className="tool-btn" title="发送文件" onClick={() => attach('file')}>📎</button>
+                                    <button className="tool-btn" title="发送文件夹" onClick={() => attach('folder')}>📁</button>
+                                    <button className="tool-btn" title="窗口抖动" onClick={knock}>🔔</button>
+                                </div>
+                                <div className="composer-label">请输入消息</div>
                                 <div className="composer-box">
-                                    <div className="composer-tools">
-                                        <button className="icon-btn" title="表情" onClick={() => setEmojiOpen((v) => !v)}>😊</button>
-                                        <button className="icon-btn" title="发送文件" onClick={() => attach('file')}>📎</button>
-                                        <button className="icon-btn" title="发送文件夹" onClick={() => attach('folder')}>📁</button>
-                                    </div>
                                     <textarea
                                         className="msg-input"
                                         value={input}
@@ -1454,10 +1691,16 @@ function App() {
                                             }
                                         }}
                                         placeholder="输入消息，Enter 发送，Shift+Enter 换行"
-                                        rows={2}
+                                        rows={3}
                                     />
                                 </div>
-                                <button className="send-btn" onClick={send} disabled={!input.trim()}>发送</button>
+                                <div className="composer-bottom">
+                                    <span className="composer-hint">Enter 发送 · Shift+Enter 换行</span>
+                                    <div className="composer-btns">
+                                        <button className="qqghost" onClick={() => setInput('')} disabled={!input}>取消发送</button>
+                                        <button className="send-btn" onClick={send} disabled={!input.trim()}>发送讯息(S)</button>
+                                    </div>
+                                </div>
                                 {emojiOpen && (
                                     <div className="emoji-pop">
                                         {EMOJIS.map((e) => (
@@ -1544,7 +1787,7 @@ function App() {
                                         onClick={() => chooseAvatar('builtin:' + i)}
                                         title={'头像 ' + (i + 1)}
                                     >
-                                        <BuiltinAvatar index={i} size={64} />
+                                        <CartoonAvatar index={i} size={64} />
                                     </button>
                                 ))}
                             </div>

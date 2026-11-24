@@ -128,7 +128,7 @@ const (
 func GetMode(cmd int) int { return cmd & 0xff }
 
 // GetOpt returns the option flags (high 24 bits).
-func GetOpt(cmd int) int { return cmd & 0xffffff00 }
+func GetOpt(cmd int) int { return cmd & ^0xff }
 
 // IsSet reports whether every bit in opt is set in cmd.
 func IsSet(cmd, opt int) bool { return cmd&opt == opt }
