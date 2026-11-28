@@ -74,6 +74,7 @@ type Callbacks struct {
 
 type outgoing struct {
 	path    string
+	f       *os.File
 	info    FileInfo
 	isDir   bool
 	remote  string
@@ -245,6 +246,11 @@ func (e *Engine) Stop() {
 	}
 	e.wg.Wait()
 	e.mu.Lock()
+	for _, o := range e.outgoing {
+		if o.f != nil {
+			o.f.Close()
+		}
+	}
 	e.outgoing = make(map[string]*outgoing)
 	e.mu.Unlock()
 }

@@ -832,3 +832,13 @@ html.desktop .app.listmode .chat { display: none !important; }
     .modal.settings .modal-head { padding: 12px 14px; }
     .me { gap: 8px; }
 }
+
+/* keep the 取消发送 / 发送讯息(S) buttons on one line */
+.composer-bottom .qqghost,
+.composer-bottom .send-btn { white-space: nowrap; }
+@media (max-width: 560px) {
+    .composer-bottom .composer-hint { display: none; }
+    .composer-bottom { justify-content: flex-end; }
+    .composer-bottom .qqghost { padding: 7px 10px; }
+    .composer-bottom .send-btn { padding: 7px 12px; }
+}

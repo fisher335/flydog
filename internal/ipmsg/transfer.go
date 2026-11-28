@@ -37,6 +37,18 @@ func (e *Engine) SendFiles(ip string, port int, text string, paths []string) ([]
 			MTime: uint32(info.ModTime().Unix()),
 		}
 		isDir := info.IsDir()
+		var f *os.File
+		if !isDir {
+			var oerr error
+			f, oerr = os.Open(p)
+			if oerr != nil {
+				e.errf("cannot open %s: %v", p, oerr)
+				continue
+			}
+			if st, serr := f.Stat(); serr == nil {
+				info = st
+			}
+		}
 		if isDir {
 			fi.Attr = FileDir
 		} else {
@@ -46,6 +58,7 @@ func (e *Engine) SendFiles(ip string, port int, text string, paths []string) ([]
 		e.mu.Lock()
 		e.outgoing[outKey(packetNo, fi.ID)] = &outgoing{
 			path:    p,
+			f:       f,
 			info:    fi,
 			isDir:   isDir,
 			remote:  ip,
@@ -82,6 +95,9 @@ func (e *Engine) purgeOutgoing(maxAge time.Duration) {
 	defer e.mu.Unlock()
 	for k, o := range e.outgoing {
 		if time.Since(o.created) > maxAge {
+			if o.f != nil {
+				o.f.Close()
+			}
 			delete(e.outgoing, k)
 		}
 	}
@@ -231,15 +247,23 @@ func fileRequestExtraComplete(pkt *Packet, extra []byte) bool {
 }
 
 func (e *Engine) sendFileData(conn net.Conn, out *outgoing, offset uint64) {
-	f, err := os.Open(out.path)
-	if err != nil {
-		e.errf("open %s: %v", out.path, err)
-		return
-	}
-	defer f.Close()
-	if offset > 0 {
+	f := out.f
+	if f != nil {
 		if _, err := f.Seek(int64(offset), io.SeekStart); err != nil {
 			return
+		}
+	} else {
+		var err error
+		f, err = os.Open(out.path)
+		if err != nil {
+			e.errf("open %s: %v", out.path, err)
+			return
+		}
+		defer f.Close()
+		if offset > 0 {
+			if _, err := f.Seek(int64(offset), io.SeekStart); err != nil {
+				return
+			}
 		}
 	}
 	tr := Transfer{

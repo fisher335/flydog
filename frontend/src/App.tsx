@@ -236,7 +236,7 @@ function hashHue(s: string): number {
     return h % 360;
 }
 
-const AVATAR_COUNT = 12;
+const AVATAR_COUNT = 48;
 
 function hashIndex(name: string): number {
     return hashHue(name || '?') % AVATAR_COUNT;
@@ -335,7 +335,7 @@ export function Penguin({size}: {size: number}) {
 
 const CARTOON_BG = ['#cfe3f7', '#ffe8c7', '#ffe0d0', '#d6f0d0', '#eaf7c0', '#f0e0c0', '#fbd6e4', '#d6ecfb', '#fbd9e6', '#e3d6f7', '#ffe6c7', '#e6e6f0'];
 
-function CartoonAvatar({index, size}: {index: number; size: number}) {
+export function CartoonAvatar({index, size}: {index: number; size: number}) {
     const i = ((index % 12) + 12) % 12;
     return (
         <svg width={size} height={size} viewBox="0 0 64 64" style={{display: 'block'}}>
@@ -454,6 +454,11 @@ function CartoonAvatar({index, size}: {index: number; size: number}) {
     );
 }
 
+function avatarSrc(index: number): string {
+    const n = ((index % AVATAR_COUNT) + AVATAR_COUNT) % AVATAR_COUNT;
+    return '/avatars/av' + String(n).padStart(2, '0') + '.png';
+}
+
 function Avatar({src, name, size, className}: {src?: string; name: string; size: number; className?: string}) {
     const cls = 'avatar' + (className ? ' ' + className : '');
     if (src && src.startsWith('data:')) {
@@ -468,7 +473,7 @@ function Avatar({src, name, size, className}: {src?: string; name: string; size:
     }
     return (
         <div className={cls} style={{width: size, height: size}}>
-            <CartoonAvatar index={idx} size={size} />
+            <img src={avatarSrc(idx)} alt="" style={{width: '100%', height: '100%', objectFit: 'cover'}} />
         </div>
     );
 }
@@ -1787,7 +1792,7 @@ function App() {
                                         onClick={() => chooseAvatar('builtin:' + i)}
                                         title={'头像 ' + (i + 1)}
                                     >
-                                        <CartoonAvatar index={i} size={64} />
+                                        <img src={avatarSrc(i)} width={64} height={64} alt="" style={{borderRadius: '50%', objectFit: 'cover'}} />
                                     </button>
                                 ))}
                             </div>
