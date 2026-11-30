@@ -226,6 +226,9 @@ function Icon({name, size = 16}: {name: IconName; size?: number}) {
 
 const DEFAULT_GROUP = '我的好友';
 
+// 跨网段扫描的默认范围（172.17.26.1 - 172.17.47.254）。
+const DEFAULT_SCAN_TARGET = '172.17.26.1-172.17.47.254';
+
 function peerKey(m: Member): string {
     return `${m.ip}:${m.port}`;
 }
@@ -675,7 +678,7 @@ function App() {
     const [showTransfers, setShowTransfers] = useState(false);
     const [search, setSearch] = useState('');
     const [peerIp, setPeerIp] = useState('');
-    const [scanTarget, setScanTarget] = useState('');
+    const [scanTarget, setScanTarget] = useState(DEFAULT_SCAN_TARGET);
     const [emojiOpen, setEmojiOpen] = useState(false);
     const [myAvatar, setMyAvatar] = useState('');
     const [showAvatars, setShowAvatars] = useState(false);
