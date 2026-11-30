@@ -453,9 +453,33 @@ func (e *Engine) handleFrom(pkt *Packet, ip string, port int) {
 }
 
 func (e *Engine) emit(m Message) {
+	if m.Kind == "text" && len(m.Files) == 0 && isVersionAd(m.Text) {
+		e.logf("已屏蔽升级提示消息 来自 %q: %s", m.Peer.Name, m.Text)
+		return
+	}
 	if e.cb.OnMessage != nil {
 		e.cb.OnMessage(m)
 	}
+}
+
+// versionAdMarkers identify the automatic "please upgrade 飞秋" notices an
+// upgraded peer sends instead of a folder when the receiver cannot accept one.
+// They are advertisements, not chat, so they never reach the UI or history.
+var versionAdMarkers = []string{
+	"51nwt.com",
+	"正在使用升级版飞秋",
+	"升级到【内网通】",
+	"升级到[内网通]",
+}
+
+func isVersionAd(text string) bool {
+	text = strings.ToLower(text)
+	for _, marker := range versionAdMarkers {
+		if strings.Contains(text, strings.ToLower(marker)) {
+			return true
+		}
+	}
+	return false
 }
 
 // splitTextFormat splits a 飞秋 text body of the form "text{font-format}".
@@ -585,11 +609,19 @@ func (e *Engine) expireLoop() {
 	defer e.wg.Done()
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
+	lastRefresh := time.Now()
 	for {
 		select {
 		case <-e.quit:
 			return
 		case <-ticker.C:
+			// 飞秋/飞鸽只在上线时广播一次。通过扫描（跨网段）发现的用户
+			// 之后不会再收到他们的报文，如果不主动刷新，90 秒后就会被
+			// Expire 清掉，表现为“扫描能看到，过一会儿又消失”。
+			if time.Since(lastRefresh) >= 30*time.Second {
+				lastRefresh = time.Now()
+				e.refreshMembers()
+			}
 			if n := e.members.Expire(90 * time.Second); n > 0 {
 				e.notifyMembers()
 			}
@@ -597,6 +629,21 @@ func (e *Engine) expireLoop() {
 			// that the entry is stale and would otherwise be kept forever.
 			e.purgeOutgoing(time.Hour)
 		}
+	}
+}
+
+// refreshMembers sends a unicast BR_ENTRY to members we have not heard from
+// recently. Their ANSENTRY reply refreshes LastSeen, so peers discovered via a
+// unicast scan stay in the list; peers that are really gone still expire after
+// the idle TTL.
+func (e *Engine) refreshMembers() {
+	now := time.Now()
+	for _, m := range e.members.List() {
+		if now.Sub(m.LastSeen) < 15*time.Second {
+			continue
+		}
+		_ = e.send(m.IP, m.Port, CmdBrEntry|OptFileAttach,
+			encodeText(e.Name(), m.UTF8), m.UTF8, 0)
 	}
 }
 

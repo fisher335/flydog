@@ -212,3 +212,28 @@ func mustWrite(t *testing.T, p, content string) {
 		t.Fatal(err)
 	}
 }
+
+func TestVersionAdFiltered(t *testing.T) {
+	got := make(chan Message, 4)
+	e := New(Config{Name: "recv", Host: "h"}, Callbacks{
+		OnMessage: func(m Message) { got <- m },
+	})
+
+	const ad = "您的好友正在使用升级版飞秋传输文件夹，您暂时无法接收，建议您点击 www.51nwt.com/feiq.htm 升级到【内网通】接收此文件夹。"
+	e.emit(Message{Kind: "text", Text: ad})
+	select {
+	case m := <-got:
+		t.Fatalf("version advertisement emitted: %q", m.Text)
+	default:
+	}
+
+	e.emit(Message{Kind: "text", Text: "晚上一起吃饭吗？"})
+	select {
+	case m := <-got:
+		if m.Text != "晚上一起吃饭吗？" {
+			t.Fatalf("text = %q", m.Text)
+		}
+	default:
+		t.Fatal("normal text was dropped")
+	}
+}
