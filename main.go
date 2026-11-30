@@ -30,12 +30,12 @@ func main() {
 
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:           "内网通",
-			Width:           320,
-			Height:          760,
-			MinWidth:        280,
-			MinHeight:       560,
+			Width:           1000,
+			Height:          700,
+			MinWidth:        900,
+			MinHeight:       600,
 			Hidden:          startHidden,
-			BackgroundColor: "light-dark(#eef1f6, #15171c)",
+			BackgroundColor: "light-dark(#f5f6f8, #141517)",
 			URL:             "/",
 		})
 		svc.setWindow(win)

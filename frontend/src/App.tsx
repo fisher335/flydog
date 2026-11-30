@@ -1,4 +1,4 @@
-import {Fragment, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
+import {Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 import './App.css';
 import {events} from './mygo';
 import {App as AppSvc} from './bindings/neiwangtong';
@@ -652,9 +652,6 @@ function sysNotify(title: string, body: string): void {
     }
 }
 
-const IS_ANDROID = /Android/i.test(navigator.userAgent);
-const CHAT_PEER = new URLSearchParams(location.search).get('chat');
-
 function App() {
     const [running, setRunning] = useState(false);
     const [name, setName] = useState('');
@@ -709,9 +706,19 @@ function App() {
 
     const [theme, setTheme] = useState<string>(() => {
         // Keep the theme chosen before the rename, then store it under the
-        // new key from now on.
-        return localStorage.getItem('neiwangtong.theme') || localStorage.getItem('flydog.theme') || 'retro';
+        // new key from now on. 旧版「经典」主题已移除，历史值一律回退到浅色。
+        const saved = localStorage.getItem('neiwangtong.theme') || localStorage.getItem('flydog.theme');
+        return saved === 'dark' ? 'dark' : 'light';
     });
+
+    const [sidebarW, setSidebarW] = useState<number>(() => {
+        const saved = Number(localStorage.getItem('neiwangtong.sidebarWidth'));
+        return Number.isFinite(saved) && saved >= 240 && saved <= 520 ? saved : 292;
+    });
+
+    useEffect(() => {
+        localStorage.setItem('neiwangtong.sidebarWidth', String(sidebarW));
+    }, [sidebarW]);
 
     const seq = useRef(0);
     const cfgRef = useRef<any>({});
@@ -778,7 +785,7 @@ function App() {
         window.addEventListener('blur', onBlur);
         const onPointerDown = (e: PointerEvent) => {
             const t = e.target as HTMLElement | null;
-            if (t && t.closest('button, .contact, .rail-tab, .qqbtn, .settings-tab')) playSound('click.mp3', clickSound);
+            if (t && t.closest('button, .contact, .rail-tab, .settings-tab')) playSound('click.mp3', clickSound);
         };
         document.addEventListener('pointerdown', onPointerDown);
         return () => {
@@ -790,7 +797,6 @@ function App() {
 
     useEffect(() => {
         if (bootRef.current) return;
-        if (CHAT_PEER) setSelectedKey(CHAT_PEER);
         bootRef.current = true;
         (async () => {
             try {
@@ -1387,14 +1393,24 @@ function App() {
     }
 
     async function refresh() {
-        if (!running) return;
+        if (!running) {
+            setError('尚未启动：请先点右上角「启动」。');
+            return;
+        }
         try {
+            // 广播只能覆盖同一 VLAN；跨网段还需要单播扫描默认范围，
+            // 否则在网络屏蔽广播时会看起来“点了没反应”。
             await Rescan();
+            const target = scanTarget.trim() || DEFAULT_SCAN_TARGET;
+            await Scan(target);
+            setError('');
+            addToast('查找用户', `已广播并扫描 ${target}，请稍候…`);
+            [1000, 3000, 6000, 10000].forEach((t) =>
+                setTimeout(() => GetMembers().then((m: any) => setMembers(m || [])), t),
+            );
         } catch (e: any) {
             setError(String(e));
         }
-        setTimeout(() => GetMembers().then((m: any) => setMembers(m || [])), 1200);
-        setTimeout(() => GetMembers().then((m: any) => setMembers(m || [])), 3000);
     }
 
     async function doScan() {
@@ -1423,6 +1439,23 @@ function App() {
         }
     }
 
+    function startResize(e: {preventDefault(): void; clientX: number}) {
+        e.preventDefault();
+        const startX = e.clientX;
+        const startW = sidebarW;
+        document.body.classList.add('resizing');
+        const onMove = (ev: MouseEvent) => {
+            setSidebarW(Math.max(240, Math.min(520, startW + ev.clientX - startX)));
+        };
+        const onUp = () => {
+            document.body.classList.remove('resizing');
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+    }
+
     function contactRow(m: Member) {
         const key = peerKey(m);
         const n = unread[key] || 0;
@@ -1431,8 +1464,7 @@ function App() {
                 key={key}
                 className={'contact' + (key === selectedKey ? ' active' : '')}
                 title={`${m.name || m.ip}\n${m.ip}${m.host ? '  ' + m.host : ''}`}
-                onClick={() => { if (IS_ANDROID) selectPeer(m); }}
-                onDoubleClick={IS_ANDROID ? undefined : () => AppSvc.OpenChat(key)}
+                onClick={() => selectPeer(m)}
             >
                 <div className="avatar-wrap">
                     <Avatar name={m.name} size={28} />
@@ -1456,10 +1488,27 @@ function App() {
         adapters.find((a) => String(a.index) === nightOffAdapter)?.name || nightOffAdapter || '未选择';
 
     return (
-        <div className={'app' + (selected ? ' has-chat' : '') + (CHAT_PEER ? ' chatmode' : ' listmode') + (shake ? ' shake' : '')}>
+        <div
+            className={'app' + (selected && !showSettings ? ' has-chat' : '') + (showSettings ? ' settings-open' : '') + (shake ? ' shake' : '')}
+            style={{'--sidebar-w': `${sidebarW}px`} as CSSProperties}
+        >
             <nav className="fnrail">
                 <button className="rail-tab active" title="好友"><Icon name="user" size={20} /></button>
                 <button className="rail-tab" title="传输" onClick={() => setShowTransfers((v) => !v)}><Icon name="share" size={20} /></button>
+                <div className="rail-spacer" />
+                <button className="rail-tab" title="查找用户" onClick={refresh} disabled={!running}>
+                    <Icon name="refresh" size={19} />
+                </button>
+                <button className="rail-tab" title="设置" onClick={() => setShowSettings(true)}>
+                    <Icon name="settings" size={19} />
+                </button>
+                <button
+                    className={'rail-tab' + (running ? ' online' : '')}
+                    title={running ? '离线' : '上线'}
+                    onClick={toggle}
+                >
+                    <Icon name="power" size={19} />
+                </button>
             </nav>
             <aside className="sidebar">
                 <div className="me">
@@ -1484,11 +1533,11 @@ function App() {
                     </div>
                     <button
                         className="icon-btn"
-                        title="切换主题（浅色 / 经典 / 深色）"
+                        title="切换主题（浅色 / 深色）"
                         aria-label="切换主题"
-                        onClick={() => setTheme((t) => (t === 'light' ? 'retro' : t === 'retro' ? 'dark' : 'light'))}
+                        onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
                     >
-                        <Icon name={theme === 'retro' ? 'settings' : theme === 'dark' ? 'sun' : 'moon'} size={16} />
+                        <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={16} />
                     </button>
                 </div>
 
@@ -1516,8 +1565,7 @@ function App() {
                             <div
                                 key={key}
                                 className={'contact offline' + (key === selectedKey ? ' active' : '')}
-                                onClick={() => { if (IS_ANDROID) selectPeer(m, true); }}
-                                onDoubleClick={IS_ANDROID ? undefined : () => AppSvc.OpenChat(key)}
+                                onClick={() => selectPeer(m, true)}
                             >
                                 <div className="avatar-wrap">
                                     <Avatar name={m.name} size={28} />
@@ -1539,20 +1587,15 @@ function App() {
                         );
                     })}
                 </div>
-
-                <div className="sidebar-actions qqtoolbar">
-                    <button className="qqbtn" onClick={refresh} disabled={!running} title="查找用户">
-                        <Icon name="refresh" size={15} /><span>查找用户</span>
-                    </button>
-                    <button className="qqbtn" onClick={() => setShowSettings(true)} title="设置">
-                        <Icon name="settings" size={15} /><span>设置</span>
-                    </button>
-                    <button className="qqbtn" onClick={toggle} title={running ? '离线' : '上线'}>
-                        <Icon name="power" size={15} /><span>{running ? '离线' : '上线'}</span>
-                    </button>
-                    <div className="qqlogo">内网通 · 经典版</div>
-                </div>
             </aside>
+
+            <div
+                className="splitter"
+                role="separator"
+                aria-orientation="vertical"
+                title="拖动调整宽度"
+                onMouseDown={startResize}
+            />
 
             <main className="chat">
                 {selected ? (
@@ -1824,13 +1867,12 @@ function App() {
             )}
 
             {showSettings && (
-                <div className="modal-mask" onClick={() => setShowSettings(false)}>
-                    <div className="modal settings" onClick={(e) => e.stopPropagation()}>
-                        <div className="modal-head">
-                            <span>设置</span>
-                            <button className="icon-btn" onClick={() => setShowSettings(false)}>✕</button>
-                        </div>
-                        <div className="settings-layout">
+                <main className="settings-page">
+                    <header className="settings-head">
+                        <h2>设置</h2>
+                        <button className="icon-btn" onClick={() => setShowSettings(false)} aria-label="关闭设置">✕</button>
+                    </header>
+                    <div className="settings-layout">
                             <nav className="settings-nav">
                                 {SETTINGS_TABS.map((t) => (
                                     <button
@@ -2133,8 +2175,7 @@ function App() {
                                 )}
                             </div>
                         </div>
-                    </div>
-                </div>
+                </main>
             )}
         </div>
     );

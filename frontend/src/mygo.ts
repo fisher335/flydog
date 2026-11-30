@@ -136,11 +136,6 @@ export const App = {
   nightOffNow: bind<[number, boolean], void>("App.NightOffNow", (index: number, enable: boolean) => [index, enable]),
   /** NightOffStatus 报告计划任务是否已注册（兼容旧版 FlyDog 任务名）。 */
   nightOffStatus: bind<[], boolean>("App.NightOffStatus", () => []),
-  /**
-   * OpenChat opens a separate chat window for peer ("ip:port") just to the right
-   * of the friend-list window, or focuses the one already open for that peer.
-   */
-  openChat: bind<[string], void>("App.OpenChat", (peer: string) => [peer]),
   /** OpenDownloadDir opens the download folder in the system file manager. */
   openDownloadDir: bind<[string], void>("App.OpenDownloadDir", (dir: string) => [dir]),
   /** OpenURL opens a link in the system browser. */
