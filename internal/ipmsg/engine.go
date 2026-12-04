@@ -97,6 +97,9 @@ type Engine struct {
 
 	members *MemberTable
 
+	pinnedMu  sync.RWMutex
+	pinnedIPs map[string]time.Time
+
 	packetNo   uint32
 	fileID     uint32
 	versionStr string
@@ -114,9 +117,10 @@ type Engine struct {
 
 	localIPs map[string]bool
 
-	quit    chan struct{}
-	started atomic.Bool
-	wg      sync.WaitGroup
+	quit       chan struct{}
+	started    atomic.Bool
+	refreshing atomic.Bool
+	wg         sync.WaitGroup
 }
 
 // New creates an engine.
@@ -134,14 +138,15 @@ func New(cfg Config, cb Callbacks) *Engine {
 		cfg.Host, _ = os.Hostname()
 	}
 	e := &Engine{
-		cfg:      cfg,
-		cb:       cb,
-		members:  newMemberTable(),
-		outgoing: make(map[string]*outgoing),
-		progLast: make(map[string]time.Time),
-		pending:  make(map[string]*pendingText),
-		peers:    make(map[string]*peerConn),
-		quit:     make(chan struct{}),
+		cfg:       cfg,
+		cb:        cb,
+		members:   newMemberTable(),
+		pinnedIPs: make(map[string]time.Time),
+		outgoing:  make(map[string]*outgoing),
+		progLast:  make(map[string]time.Time),
+		pending:   make(map[string]*pendingText),
+		peers:     make(map[string]*peerConn),
+		quit:      make(chan struct{}),
 	}
 	e.packetNo = uint32(rand.Int31())
 	e.fileID = uint32(rand.Int31())
@@ -309,6 +314,37 @@ func (e *Engine) announce() {
 		encodeText(e.Name(), e.cfg.AdvertiseUTF8), e.cfg.AdvertiseUTF8)
 }
 
+func (e *Engine) pinIP(ip string) {
+	now := time.Now()
+	e.pinnedMu.Lock()
+	e.pinnedIPs[ip] = now
+	e.pinnedMu.Unlock()
+}
+
+func (e *Engine) pinIPs(ips []net.IP) {
+	now := time.Now()
+	e.pinnedMu.Lock()
+	// Bound map growth across repeated large scans by pruning expired probes.
+	if len(e.pinnedIPs) > maxScanAddrs {
+		for k, ts := range e.pinnedIPs {
+			if now.Sub(ts) > 10*time.Minute {
+				delete(e.pinnedIPs, k)
+			}
+		}
+	}
+	for _, ip := range ips {
+		e.pinnedIPs[ip.String()] = now
+	}
+	e.pinnedMu.Unlock()
+}
+
+func (e *Engine) isPinnedIP(ip string) bool {
+	e.pinnedMu.RLock()
+	ts, ok := e.pinnedIPs[ip]
+	e.pinnedMu.RUnlock()
+	return ok && time.Since(ts) <= 10*time.Minute
+}
+
 // AddPeer sends a direct (unicast) entry announcement to a single peer IP,
 // bypassing broadcast discovery. Useful when broadcast is filtered by the
 // network or by security software.
@@ -319,6 +355,7 @@ func (e *Engine) AddPeer(ip string) error {
 	if net.ParseIP(ip) == nil {
 		return fmt.Errorf("无效的 IP 地址: %q", ip)
 	}
+	e.pinIP(ip)
 	e.logf("手动添加用户（单播上线）: %s:%d", ip, e.cfg.Port)
 	if e.dialTCPPeer(ip) {
 		e.logf("已通过 TCP 通道连接 %s", ip)
@@ -357,12 +394,16 @@ func (e *Engine) udpLoop() {
 }
 
 func (e *Engine) handle(pkt *Packet, addr *net.UDPAddr) {
-	e.handleFrom(pkt, addr.IP.String(), addr.Port)
+	e.handleFromTransport(pkt, addr.IP.String(), addr.Port, false)
 }
 
-// handleFrom processes a decoded packet regardless of the transport it arrived
-// on (UDP or the TCP peer channel).
 func (e *Engine) handleFrom(pkt *Packet, ip string, port int) {
+	e.handleFromTransport(pkt, ip, port, false)
+}
+
+// handleFromTransport processes a decoded packet regardless of the transport it
+// arrived on (UDP or the TCP peer channel).
+func (e *Engine) handleFromTransport(pkt *Packet, ip string, port int, viaTCP bool) {
 	if e.localIPs[ip] && pkt.Name == e.Name() && pkt.Host == e.cfg.Host {
 		return // our own broadcast
 	}
@@ -378,7 +419,8 @@ func (e *Engine) handleFrom(pkt *Packet, ip string, port int) {
 	}
 
 	// 飞秋/飞鸽把用户昵称放在附加区，报文头里的 SenderName 通常是登录名。
-	// 对上线类报文以附加区为准；其它报文沿用已知昵称，避免被登录名覆盖。
+	// 对上线类报文以附加区为准；其它报文沿用已知昵称与离开状态（OptSendCheck
+	// 与 OptAbsence 共用 0x100 位，不能误把发消息/回执当成离开）。
 	switch GetMode(pkt.Command) {
 	case CmdBrEntry, CmdAnsEntry, CmdBrAbsence:
 		if n, g := parseEntryExtra(pkt.Extra, pkt.UTF8); n != "" {
@@ -389,8 +431,14 @@ func (e *Engine) handleFrom(pkt *Packet, ip string, port int) {
 		if info, ok := e.members.Lookup(ip, port); ok {
 			m.Name = info.Name
 			m.Group = info.Group
+			m.Absence = info.Absence
+			if !m.UTF8 {
+				m.UTF8 = info.UTF8
+			}
 		}
 	}
+
+	pinned := viaTCP || e.isPinnedIP(ip)
 
 	switch GetMode(pkt.Command) {
 	case CmdNoOperation:
@@ -400,7 +448,7 @@ func (e *Engine) handleFrom(pkt *Packet, ip string, port int) {
 		e.notifyMembers()
 		return
 	case CmdBrEntry, CmdAnsEntry, CmdBrAbsence:
-		if _, changed := e.members.Upsert(m); changed {
+		if _, changed := e.members.UpsertWithPinned(m, pinned); changed {
 			e.logf("发现用户 %q (%s:%d) cmd=0x%x group=%q", m.Name, ip, port, GetMode(pkt.Command), m.Group)
 			e.notifyMembers()
 		}
@@ -414,7 +462,7 @@ func (e *Engine) handleFrom(pkt *Packet, ip string, port int) {
 	}
 
 	// From here the peer is considered online.
-	if _, changed := e.members.Upsert(m); changed {
+	if _, changed := e.members.UpsertWithPinned(m, pinned); changed {
 		e.notifyMembers()
 	}
 	peer, _ := e.members.Lookup(ip, port)
@@ -535,7 +583,7 @@ func (e *Engine) reply(addr *net.UDPAddr, cmd int, extra []byte, utf8Mode bool, 
 	e.send(addr.IP.String(), addr.Port, cmd, extra, utf8Mode, packetNo)
 }
 
-func (e *Engine) send(ip string, port int, cmd int, extra []byte, utf8Mode bool, packetNo uint32) error {
+func (e *Engine) buildPacket(cmd int, extra []byte, utf8Mode bool, packetNo uint32) []byte {
 	if packetNo == 0 {
 		packetNo = e.nextPacketNo()
 	}
@@ -549,9 +597,24 @@ func (e *Engine) send(ip string, port int, cmd int, extra []byte, utf8Mode bool,
 		Extra:      extra,
 		UTF8:       utf8Mode,
 	}
-	data := p.Encode()
+	return p.Encode()
+}
+
+func (e *Engine) send(ip string, port int, cmd int, extra []byte, utf8Mode bool, packetNo uint32) error {
+	data := e.buildPacket(cmd, extra, utf8Mode, packetNo)
 	if e.sendViaTCP(ip, data) {
 		return nil
+	}
+	return e.sendUDPRaw(ip, port, data)
+}
+
+func (e *Engine) sendUDP(ip string, port int, cmd int, extra []byte, utf8Mode bool, packetNo uint32) error {
+	return e.sendUDPRaw(ip, port, e.buildPacket(cmd, extra, utf8Mode, packetNo))
+}
+
+func (e *Engine) sendUDPRaw(ip string, port int, data []byte) error {
+	if e.udp == nil {
+		return errors.New("udp not initialized")
 	}
 	dst := &net.UDPAddr{IP: net.ParseIP(ip), Port: port}
 	_, err := e.udp.WriteToUDP(data, dst)
@@ -605,6 +668,11 @@ func (e *Engine) broadcastLoop() {
 	}
 }
 
+const (
+	defaultMemberTTL = 2 * time.Minute
+	pinnedMemberTTL  = 5 * time.Minute
+)
+
 func (e *Engine) expireLoop() {
 	defer e.wg.Done()
 	ticker := time.NewTicker(10 * time.Second)
@@ -615,14 +683,21 @@ func (e *Engine) expireLoop() {
 		case <-e.quit:
 			return
 		case <-ticker.C:
-			// 飞秋/飞鸽只在上线时广播一次。通过扫描（跨网段）发现的用户
-			// 之后不会再收到他们的报文，如果不主动刷新，90 秒后就会被
-			// Expire 清掉，表现为“扫描能看到，过一会儿又消失”。
+			// 飞秋/飞鸽只在上线时广播一次；跨网段扫描发现的用户更收不到广播。
+			// 定时并发刷新在线成员，同时为扫描/直连/TCP 发现的用户提供更长保活 TTL，
+			// 避免短暂丢包或半断连接导致好友“刚扫到一会儿就消失”。
 			if time.Since(lastRefresh) >= 30*time.Second {
 				lastRefresh = time.Now()
-				e.refreshMembers()
+				if e.refreshing.CompareAndSwap(false, true) {
+					e.wg.Add(1)
+					go func() {
+						defer e.wg.Done()
+						defer e.refreshing.Store(false)
+						e.refreshMembers()
+					}()
+				}
 			}
-			if n := e.members.Expire(90 * time.Second); n > 0 {
+			if n := e.members.ExpireWithPinned(defaultMemberTTL, pinnedMemberTTL); n > 0 {
 				e.notifyMembers()
 			}
 			// Files stay shareable for an hour after they were offered; after
@@ -632,19 +707,60 @@ func (e *Engine) expireLoop() {
 	}
 }
 
-// refreshMembers sends a unicast BR_ENTRY to members we have not heard from
-// recently. Their ANSENTRY reply refreshes LastSeen, so peers discovered via a
-// unicast scan stay in the list; peers that are really gone still expire after
-// the idle TTL.
+// refreshMembers probes members we have not heard from recently so their
+// LastSeen stays fresh. It runs probes concurrently (to avoid stalling on dead
+// TCP peers), falls back to direct UDP, uses CmdGetInfo for clients that
+// ignore duplicate BR_ENTRY packets, and reconnects dropped TCP peer channels.
 func (e *Engine) refreshMembers() {
 	now := time.Now()
-	for _, m := range e.members.List() {
-		if now.Sub(m.LastSeen) < 15*time.Second {
+	entries := e.members.snapshot()
+	if len(entries) == 0 {
+		return
+	}
+	sem := make(chan struct{}, 16)
+	var wg sync.WaitGroup
+	for _, entry := range entries {
+		m := entry.member
+		age := now.Sub(m.LastSeen)
+		if age < 15*time.Second {
 			continue
 		}
-		_ = e.send(m.IP, m.Port, CmdBrEntry|OptFileAttach,
-			encodeText(e.Name(), m.UTF8), m.UTF8, 0)
+		select {
+		case <-e.quit:
+			wg.Wait()
+			return
+		case sem <- struct{}{}:
+		}
+		wg.Add(1)
+		go func(m Member, pinned bool, age time.Duration) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			select {
+			case <-e.quit:
+				return
+			default:
+			}
+			hasTCP := e.getPeerConn(m.IP) != nil
+			extra := encodeText(e.Name(), m.UTF8)
+			// Announce over UDP, and over TCP when a channel exists: a
+			// half-open TCP socket can look writable while the peer never
+			// receives it, so always also send UDP.
+			_ = e.sendUDP(m.IP, m.Port, CmdBrEntry|OptFileAttach, extra, m.UTF8, 0)
+			if hasTCP {
+				_ = e.send(m.IP, m.Port, CmdBrEntry|OptFileAttach, extra, m.UTF8, 0)
+			}
+			// CmdGetInfo is the reliable liveness probe: Feiq/IPMsg clients
+			// answer it with CmdSendInfo, which refreshes LastSeen.
+			_ = e.sendUDP(m.IP, m.Port, CmdGetInfo, nil, m.UTF8, 0)
+			if hasTCP {
+				_ = e.send(m.IP, m.Port, CmdGetInfo, nil, m.UTF8, 0)
+			}
+			if !hasTCP && pinned {
+				_ = e.dialTCPPeer(m.IP)
+			}
+		}(m, entry.pinned, age)
 	}
+	wg.Wait()
 }
 
 // ---- Messaging API ----

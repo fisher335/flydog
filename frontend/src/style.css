@@ -6,11 +6,11 @@
 }
 
 html {
-    background: #eef1f5;
+    background: #f5f6f8;
 }
 
 html[data-theme='dark'] {
-    background: #0d1320;
+    background: #141517;
 }
 
 body {

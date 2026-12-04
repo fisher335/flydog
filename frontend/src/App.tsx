@@ -1,4 +1,14 @@
-import {Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode} from 'react';
+import {
+    Fragment,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    type CSSProperties,
+    type DragEvent,
+    type ReactNode,
+} from 'react';
+import {isMyGo, onFileDrop, onWindowActive, windowActive} from 'mygo-runtime';
 import './App.css';
 import {events} from './mygo';
 import {App as AppSvc} from './bindings/neiwangtong';
@@ -102,6 +112,7 @@ interface Toast {
     id: number;
     title: string;
     body: string;
+    peerKey?: string;
 }
 
 const SETTINGS_TABS: {key: string; icon: IconName; label: string}[] = [
@@ -130,7 +141,15 @@ type IconName =
     | 'folder'
     | 'share'
     | 'network'
-    | 'chevronLeft';
+    | 'chevronLeft'
+    | 'smile'
+    | 'paperclip'
+    | 'trash'
+    | 'copy'
+    | 'check'
+    | 'x'
+    | 'search'
+    | 'arrowDown';
 
 const ICON_PATHS: Record<IconName, ReactNode> = {
     power: (
@@ -188,10 +207,44 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
         </>
     ),
     chevronLeft: <path d="m15 5-7 7 7 7" />,
+    smile: (
+        <>
+            <circle cx="12" cy="12" r="9" />
+            <path d="M8.5 14.5a4 4 0 0 0 7 0" />
+            <path d="M9 9.5h.01M15 9.5h.01" strokeWidth={2.4} />
+        </>
+    ),
+    paperclip: (
+        <path d="m21.4 11.1-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8l9.2-9.2a3.7 3.7 0 0 1 5.2 5.2l-9.2 9.2a1.8 1.8 0 0 1-2.6-2.6l8.5-8.5" />
+    ),
+    trash: (
+        <>
+            <path d="M4 7h16M9 7V4.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1V7M6.5 7l1 12.5a1.5 1.5 0 0 0 1.5 1.5h6a1.5 1.5 0 0 0 1.5-1.5L17.5 7" />
+        </>
+    ),
+    copy: (
+        <>
+            <rect x="9" y="9" width="11" height="11" rx="2" />
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+        </>
+    ),
+    check: <path d="m5 12 4.5 4.5L19 7" />,
+    x: <path d="M18 6 6 18M6 6l12 12" />,
+    search: (
+        <>
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+        </>
+    ),
+    arrowDown: (
+        <>
+            <path d="M12 5v14M6 13l6 6 6-6" />
+        </>
+    ),
 };
 
 // PawMark is the one piece of brand playfulness in the product: the app icon
-// reduced to a single cobalt glyph.
+// reduced to a single glyph.
 function PawMark({size = 56}: {size?: number}) {
     return (
         <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
@@ -245,218 +298,6 @@ function hashIndex(name: string): number {
     return hashHue(name || '?') % AVATAR_COUNT;
 }
 
-// BuiltinAvatar renders a minimal geometric avatar as inline SVG: a soft
-// gradient background with an abstract mark. No image assets, no cartoon faces.
-const AVATAR_PALETTES: [string, string][] = [
-    ['#6366f1', '#8b5cf6'],
-    ['#0ea5e9', '#22d3ee'],
-    ['#f97316', '#f59e0b'],
-    ['#ec4899', '#f43f5e'],
-    ['#10b981', '#34d399'],
-    ['#64748b', '#94a3b8'],
-    ['#8b5cf6', '#d946ef'],
-    ['#0f766e', '#14b8a6'],
-];
-
-export function BuiltinAvatar({index, size}: {index: number; size: number}) {
-    const i = ((index % AVATAR_COUNT) + AVATAR_COUNT) % AVATAR_COUNT;
-    const [c1, c2] = AVATAR_PALETTES[i % AVATAR_PALETTES.length];
-    const shape = i % 6;
-    const gid = `av-${i}`;
-    return (
-        <svg width={size} height={size} viewBox="0 0 100 100" style={{display: 'block'}}>
-            <defs>
-                <linearGradient id={gid} x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stopColor={c1} />
-                    <stop offset="100%" stopColor={c2} />
-                </linearGradient>
-            </defs>
-            <rect width="100" height="100" fill={`url(#${gid})`} />
-            {shape === 0 && (
-                <g fill="none" stroke="#fff" strokeOpacity="0.9" strokeWidth="2.6">
-                    <circle cx="50" cy="50" r="26" />
-                    <circle cx="50" cy="50" r="16" />
-                    <circle cx="50" cy="50" r="6" fill="#fff" fillOpacity="0.95" stroke="none" />
-                </g>
-            )}
-            {shape === 1 && (
-                <>
-                    <rect x="32" y="32" width="36" height="36" rx="7" transform="rotate(45 50 50)" fill="none" stroke="#fff" strokeOpacity="0.9" strokeWidth="2.8" />
-                    <circle cx="50" cy="50" r="6" fill="#fff" fillOpacity="0.95" />
-                </>
-            )}
-            {shape === 2 && (
-                <g fill="none" stroke="#fff" strokeOpacity="0.9" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M34 34 L50 50 L34 66" />
-                    <path d="M54 34 L70 50 L54 66" />
-                </g>
-            )}
-            {shape === 3 && (
-                <g fill="none" stroke="#fff" strokeOpacity="0.85" strokeWidth="2.8" strokeLinecap="round">
-                    <path d="M24 40 q7 -9 13 0 t13 0 t13 0 t13 0" />
-                    <path d="M24 52 q7 -9 13 0 t13 0 t13 0 t13 0" />
-                    <path d="M24 64 q7 -9 13 0 t13 0 t13 0 t13 0" />
-                </g>
-            )}
-            {shape === 4 && (
-                <g fill="#fff" fillOpacity="0.9">
-                    {[0, 1, 2].map((r) =>
-                        [0, 1, 2].map((c) => (
-                            <circle key={`${r}-${c}`} cx={34 + c * 16} cy={34 + r * 16} r="3.8" />
-                        )),
-                    )}
-                </g>
-            )}
-            {shape === 5 && (
-                <g fill="none" stroke="#fff" strokeOpacity="0.9" strokeWidth="4" strokeLinecap="round">
-                    <path d="M28 64 a22 22 0 0 1 44 0" />
-                    <path d="M50 42 V30" />
-                    <circle cx="50" cy="42" r="4.5" fill="#fff" stroke="none" />
-                </g>
-            )}
-        </svg>
-    );
-}
-
-export function Penguin({size}: {size: number}) {
-    return (
-        <svg width={size} height={size} viewBox="0 0 64 64" style={{display: 'block'}}>
-            <ellipse cx="32" cy="37" rx="19" ry="21" fill="#2b2b33" />
-            <ellipse cx="32" cy="41" rx="12" ry="15" fill="#f7f7fa" />
-            <circle cx="32" cy="20" r="13" fill="#2b2b33" />
-            <circle cx="27" cy="18" r="3.4" fill="#ffffff" />
-            <circle cx="37" cy="18" r="3.4" fill="#ffffff" />
-            <circle cx="28" cy="19" r="1.5" fill="#15151a" />
-            <circle cx="36" cy="19" r="1.5" fill="#15151a" />
-            <path d="M27.5 23.5 L36.5 23.5 L32 28.5 Z" fill="#f2a33c" />
-            <path d="M20 30 q12 6 24 0 l0 4.5 q-12 6 -24 0 Z" fill="#2f7bd0" />
-            <ellipse cx="25" cy="57" rx="6" ry="2.8" fill="#f2a33c" />
-            <ellipse cx="39" cy="57" rx="6" ry="2.8" fill="#f2a33c" />
-        </svg>
-    );
-}
-
-const CARTOON_BG = ['#cfe3f7', '#ffe8c7', '#ffe0d0', '#d6f0d0', '#eaf7c0', '#f0e0c0', '#fbd6e4', '#d6ecfb', '#fbd9e6', '#e3d6f7', '#ffe6c7', '#e6e6f0'];
-
-export function CartoonAvatar({index, size}: {index: number; size: number}) {
-    const i = ((index % 12) + 12) % 12;
-    return (
-        <svg width={size} height={size} viewBox="0 0 64 64" style={{display: 'block'}}>
-            <rect width="64" height="64" rx="10" fill={CARTOON_BG[i]} />
-            {i === 0 && (<g>
-                <ellipse cx="32" cy="38" rx="17" ry="19" fill="#2b2b33" />
-                <ellipse cx="32" cy="42" rx="11" ry="13" fill="#ffffff" />
-                <circle cx="32" cy="22" r="12" fill="#2b2b33" />
-                <circle cx="28" cy="20" r="3" fill="#ffffff" />
-                <circle cx="36" cy="20" r="3" fill="#ffffff" />
-                <circle cx="29" cy="21" r="1.4" fill="#15151a" />
-                <circle cx="35" cy="21" r="1.4" fill="#15151a" />
-                <path d="M28 25 L36 25 L32 29 Z" fill="#f2a33c" />
-            </g>)}
-            {i === 1 && (<g>
-                <path d="M18 22 L24 10 L30 22 Z" fill="#f2a33c" />
-                <path d="M46 22 L40 10 L34 22 Z" fill="#f2a33c" />
-                <circle cx="32" cy="34" r="16" fill="#f2a33c" />
-                <circle cx="26" cy="33" r="2.4" fill="#3a2a1a" />
-                <circle cx="38" cy="33" r="2.4" fill="#3a2a1a" />
-                <path d="M32 37 l-3 4 h6 z" fill="#d17a2a" />
-                <path d="M14 34 h9 M14 38 h9 M50 34 h-9 M50 38 h-9" stroke="#7a5a3a" strokeWidth="1.2" />
-            </g>)}
-            {i === 2 && (<g>
-                <path d="M16 20 L26 8 L34 20 Z" fill="#e8703a" />
-                <path d="M48 20 L38 8 L30 20 Z" fill="#e8703a" />
-                <circle cx="32" cy="34" r="16" fill="#e8703a" />
-                <path d="M32 44 l-7 -9 h14 z" fill="#ffffff" />
-                <circle cx="26" cy="32" r="2.4" fill="#3a1a0a" />
-                <circle cx="38" cy="32" r="2.4" fill="#3a1a0a" />
-                <circle cx="32" cy="42" r="2.2" fill="#3a1a0a" />
-            </g>)}
-            {i === 3 && (<g>
-                <circle cx="32" cy="34" r="17" fill="#ffffff" />
-                <circle cx="18" cy="20" r="6" fill="#222222" />
-                <circle cx="46" cy="20" r="6" fill="#222222" />
-                <ellipse cx="26" cy="32" rx="4" ry="5" fill="#222222" />
-                <ellipse cx="38" cy="32" rx="4" ry="5" fill="#222222" />
-                <circle cx="26" cy="32" r="1.6" fill="#ffffff" />
-                <circle cx="38" cy="32" r="1.6" fill="#ffffff" />
-                <circle cx="32" cy="41" r="2.6" fill="#222222" />
-            </g>)}
-            {i === 4 && (<g>
-                <circle cx="22" cy="22" r="6" fill="#5bbf5b" />
-                <circle cx="42" cy="22" r="6" fill="#5bbf5b" />
-                <circle cx="32" cy="36" r="16" fill="#5bbf5b" />
-                <circle cx="22" cy="22" r="3.2" fill="#ffffff" />
-                <circle cx="42" cy="22" r="3.2" fill="#ffffff" />
-                <circle cx="22" cy="22" r="1.5" fill="#123322" />
-                <circle cx="42" cy="22" r="1.5" fill="#123322" />
-                <path d="M22 42 q10 8 20 0" stroke="#2a5a2a" strokeWidth="2" fill="none" />
-            </g>)}
-            {i === 5 && (<g>
-                <circle cx="17" cy="20" r="6" fill="#b07a4a" />
-                <circle cx="47" cy="20" r="6" fill="#b07a4a" />
-                <circle cx="32" cy="34" r="17" fill="#b07a4a" />
-                <ellipse cx="32" cy="41" rx="9" ry="7" fill="#e8c9a0" />
-                <circle cx="26" cy="31" r="2.2" fill="#2a1a0a" />
-                <circle cx="38" cy="31" r="2.2" fill="#2a1a0a" />
-                <ellipse cx="32" cy="39" rx="3" ry="2" fill="#2a1a0a" />
-            </g>)}
-            {i === 6 && (<g>
-                <ellipse cx="24" cy="16" rx="5" ry="12" fill="#ffffff" />
-                <ellipse cx="40" cy="16" rx="5" ry="12" fill="#ffffff" />
-                <ellipse cx="24" cy="16" rx="2.4" ry="8" fill="#f6a6c1" />
-                <ellipse cx="40" cy="16" rx="2.4" ry="8" fill="#f6a6c1" />
-                <circle cx="32" cy="36" r="15" fill="#ffffff" />
-                <circle cx="27" cy="34" r="2" fill="#3a2a3a" />
-                <circle cx="37" cy="34" r="2" fill="#3a2a3a" />
-                <path d="M32 39 l-2.5 3 h5 z" fill="#f6a6c1" />
-            </g>)}
-            {i === 7 && (<g>
-                <path d="M20 24 l6 -6 4 6" fill="#ffd93b" />
-                <circle cx="32" cy="36" r="16" fill="#ffd93b" />
-                <circle cx="27" cy="33" r="2" fill="#5a4a10" />
-                <circle cx="37" cy="33" r="2" fill="#5a4a10" />
-                <path d="M32 38 l-4 4 h8 z" fill="#f28c28" />
-                <path d="M16 44 l-6 4 M48 44 l6 4" stroke="#e0b000" strokeWidth="2" />
-            </g>)}
-            {i === 8 && (<g>
-                <path d="M18 22 l4 -8 6 8 z" fill="#f7a8c4" />
-                <path d="M46 22 l-4 -8 -6 8 z" fill="#f7a8c4" />
-                <circle cx="32" cy="34" r="16" fill="#f7a8c4" />
-                <ellipse cx="32" cy="40" rx="8" ry="6" fill="#f28fb4" />
-                <circle cx="28" cy="40" r="1.6" fill="#7a2a4a" />
-                <circle cx="36" cy="40" r="1.6" fill="#7a2a4a" />
-                <circle cx="24" cy="30" r="2" fill="#7a2a4a" />
-                <circle cx="40" cy="30" r="2" fill="#7a2a4a" />
-            </g>)}
-            {i === 9 && (<g>
-                <path d="M18 22 l4 -8 6 8 z" fill="#8a63c9" />
-                <path d="M46 22 l-4 -8 -6 8 z" fill="#8a63c9" />
-                <circle cx="32" cy="36" r="16" fill="#8a63c9" />
-                <circle cx="26" cy="32" r="5" fill="#ffffff" />
-                <circle cx="38" cy="32" r="5" fill="#ffffff" />
-                <circle cx="26" cy="32" r="2.2" fill="#2a1a3a" />
-                <circle cx="38" cy="32" r="2.2" fill="#2a1a3a" />
-                <path d="M32 36 l-4 4 h8 z" fill="#f2a33c" />
-            </g>)}
-            {i === 10 && (<g>
-                <path d="M20 24 l3 -7 4 7 M30 20 l3 -7 4 7 M40 24 l3 -7 4 7" fill="#2f8a3a" />
-                <circle cx="32" cy="36" r="15" fill="#4fae5a" />
-                <circle cx="27" cy="34" r="2.2" fill="#123322" />
-                <circle cx="37" cy="34" r="2.2" fill="#123322" />
-                <path d="M24 42 q8 6 16 0" stroke="#2a5a2a" strokeWidth="2" fill="none" />
-            </g>)}
-            {i === 11 && (<g>
-                <rect x="24" y="12" width="16" height="8" rx="3" fill="#9aa3b2" />
-                <line x1="32" y1="8" x2="32" y2="12" stroke="#7a8494" strokeWidth="2" />
-                <rect x="16" y="20" width="32" height="26" rx="6" fill="#9aa3b2" />
-                <circle cx="26" cy="33" r="3" fill="#2f7bd0" />
-                <circle cx="38" cy="33" r="3" fill="#2f7bd0" />
-                <rect x="26" y="40" width="12" height="3" rx="1.5" fill="#5a6472" />
-            </g>)}
-        </svg>
-    );
-}
-
 function avatarSrc(index: number): string {
     const n = ((index % AVATAR_COUNT) + AVATAR_COUNT) % AVATAR_COUNT;
     return '/avatars/av' + String(n).padStart(2, '0') + '.png';
@@ -497,13 +338,19 @@ function stampNow(): string {
     return new Date().toISOString();
 }
 
+function parseStamp(v: string): Date | null {
+    if (!v || /^\d{1,2}:\d{2}$/.test(v)) return null;
+    const d = new Date(v);
+    return Number.isNaN(d.getTime()) ? null : d;
+}
+
 // fmtStamp renders a stored timestamp; older history entries only contain
 // "HH:mm" and are shown as-is.
 function fmtStamp(v: string): string {
     if (!v) return '';
     if (/^\d{1,2}:\d{2}$/.test(v)) return v;
-    const d = new Date(v);
-    if (Number.isNaN(d.getTime())) return v;
+    const d = parseStamp(v);
+    if (!d) return v;
     const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
     const today = new Date();
     if (d.toDateString() === today.toDateString()) return hm;
@@ -514,11 +361,56 @@ function fmtStamp(v: string): string {
     return d.getFullYear() === today.getFullYear() ? `${md} ${hm}` : `${d.getFullYear()}-${md} ${hm}`;
 }
 
+function fmtDayLabel(v: string): string {
+    const d = parseStamp(v);
+    if (!d) return '';
+    const today = new Date();
+    if (d.toDateString() === today.toDateString()) return '今天';
+    const yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    if (d.toDateString() === yesterday.toDateString()) return '昨天';
+    const md = `${d.getMonth() + 1}月${d.getDate()}日`;
+    return d.getFullYear() === today.getFullYear() ? md : `${d.getFullYear()}年${md}`;
+}
+
+function dayKey(v: string): string {
+    const d = parseStamp(v);
+    return d ? d.toDateString() : '';
+}
+
+function closeInTime(a: string, b: string): boolean {
+    const da = parseStamp(a);
+    const db = parseStamp(b);
+    if (!da || !db) return false;
+    return da.toDateString() === db.toDateString() && Math.abs(db.getTime() - da.getTime()) <= 3 * 60 * 1000;
+}
+
+function msgPreviewText(msg: ChatMsg): string {
+    if (msg.kind === 'knock') return '窗口抖动';
+    if (msg.kind === 'image') return '[图片]';
+    const txt = msg.text.replace(/\s+/g, ' ').trim();
+    if (txt) return txt;
+    return msg.files.length ? `[文件] ${msg.files.join('、')}` : '';
+}
+
+function transferStateText(state: string): string {
+    if (state === 'running') return '传输中';
+    if (state === 'done') return '已完成';
+    if (state === 'error') return '失败';
+    return state;
+}
+
 // peerKey is "ip:port"; IPv4 addresses contain no ':' so the last one splits it.
 function parsePeerKey(key: string): {ip: string; port: number} {
     const i = key.lastIndexOf(':');
     if (i < 0) return {ip: key, port: 0};
     return {ip: key.slice(0, i), port: Number(key.slice(i + 1)) || 0};
+}
+
+function isIPv4(s: string): boolean {
+    const parts = s.split('.');
+    if (parts.length !== 4) return false;
+    return parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) >= 0 && Number(p) <= 255);
 }
 
 // Turn http(s) URLs inside a message into clickable links; they open in the
@@ -628,15 +520,15 @@ function clickSound(): void {
         const t = ctx.currentTime;
         const o = ctx.createOscillator();
         const g = ctx.createGain();
-        o.type = 'square';
-        o.frequency.setValueAtTime(1500, t);
-        o.frequency.exponentialRampToValueAtTime(700, t + 0.05);
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(1200, t);
+        o.frequency.exponentialRampToValueAtTime(680, t + 0.035);
         o.connect(g);
         g.connect(ctx.destination);
-        g.gain.setValueAtTime(0.10, t);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+        g.gain.setValueAtTime(0.06, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
         o.start(t);
-        o.stop(t + 0.07);
+        o.stop(t + 0.045);
     } catch {
         /* ignore */
     }
@@ -657,6 +549,7 @@ function App() {
     const [name, setName] = useState('');
     const [downloadDir, setDownloadDir] = useState('');
     const [autoReceive, setAutoReceive] = useState(true);
+    const [filesDirty, setFilesDirty] = useState(false);
 
     const [members, setMembers] = useState<Member[]>([]);
     const [selectedKey, setSelectedKey] = useState('');
@@ -669,6 +562,9 @@ function App() {
     const [toasts, setToasts] = useState<Toast[]>([]);
     const [shake, setShake] = useState(false);
     const [error, setError] = useState('');
+    const [copiedMsgId, setCopiedMsgId] = useState<number | null>(null);
+    const [hasNewBelow, setHasNewBelow] = useState(false);
+    const [draggingFile, setDraggingFile] = useState(false);
 
     const [showSettings, setShowSettings] = useState(false);
     const [settingsTab, setSettingsTab] = useState('profile');
@@ -681,6 +577,13 @@ function App() {
     const [showAvatars, setShowAvatars] = useState(false);
     const [trayMode, setTrayMode] = useState(true);
     const [autostart, setAutostart] = useState(false);
+
+    const [soundEnabled, setSoundEnabled] = useState<boolean>(
+        () => localStorage.getItem('neiwangtong.sound') !== 'false',
+    );
+    const [clickSoundEnabled, setClickSoundEnabled] = useState<boolean>(
+        () => localStorage.getItem('neiwangtong.clickSound') === 'true',
+    );
 
     // 夜间断网
     const [nightOffEnabled, setNightOffEnabled] = useState(false);
@@ -720,17 +623,36 @@ function App() {
         localStorage.setItem('neiwangtong.sidebarWidth', String(sidebarW));
     }, [sidebarW]);
 
+    useEffect(() => {
+        localStorage.setItem('neiwangtong.sound', String(soundEnabled));
+        soundEnabledRef.current = soundEnabled;
+    }, [soundEnabled]);
+
+    useEffect(() => {
+        localStorage.setItem('neiwangtong.clickSound', String(clickSoundEnabled));
+        clickSoundEnabledRef.current = clickSoundEnabled;
+    }, [clickSoundEnabled]);
+
     const seq = useRef(0);
     const cfgRef = useRef<any>({});
     const selectedRef = useRef('');
-    const focusRef = useRef(true);
+    const focusRef = useRef(isMyGo() ? windowActive() : document.hasFocus());
     const bootRef = useRef(false);
     const historyReady = useRef(false);
     const saveTimer = useRef<number | undefined>(undefined);
     const typingTimer = useRef<number | undefined>(undefined);
     const lastTyping = useRef(0);
     const bottomRef = useRef<HTMLDivElement>(null);
+    const messagesRef = useRef<HTMLDivElement>(null);
+    const stickToBottomRef = useRef(true);
+    const prevSelectedRef = useRef('');
     const seenTransfers = useRef<Set<string>>(new Set());
+    const soundEnabledRef = useRef(soundEnabled);
+    const clickSoundEnabledRef = useRef(clickSoundEnabled);
+    const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const emojiWrapRef = useRef<HTMLDivElement>(null);
+    const dragDepthRef = useRef(0);
+    const dropHandlerRef = useRef<(paths: string[]) => void>(() => {});
 
     useEffect(() => {
         selectedRef.current = selectedKey;
@@ -738,7 +660,9 @@ function App() {
 
     const wasRunning = useRef(false);
     useEffect(() => {
-        if (running && !wasRunning.current) playSound('online.wav', onlineSound);
+        if (running && !wasRunning.current && soundEnabledRef.current) {
+            playSound('online.wav', onlineSound);
+        }
         wasRunning.current = running;
     }, [running]);
 
@@ -783,16 +707,47 @@ function App() {
         const onBlur = () => (focusRef.current = false);
         window.addEventListener('focus', onFocus);
         window.addEventListener('blur', onBlur);
+        const offWinActive = isMyGo() ? onWindowActive((active) => (focusRef.current = active)) : () => {};
+
         const onPointerDown = (e: PointerEvent) => {
             const t = e.target as HTMLElement | null;
-            if (t && t.closest('button, .contact, .rail-tab, .settings-tab')) playSound('click.mp3', clickSound);
+            if (clickSoundEnabledRef.current && t && t.closest('button, .contact, .rail-tab, .settings-tab')) {
+                clickSound();
+            }
+            if (t && emojiWrapRef.current && !emojiWrapRef.current.contains(t) && !t.closest('[data-emoji-trigger]')) {
+                setEmojiOpen(false);
+            }
+        };
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key !== 'Escape') return;
+            setEmojiOpen((open) => {
+                if (open) return false;
+                setShowAvatars((av) => {
+                    if (av) return false;
+                    setShowSettings(false);
+                    return false;
+                });
+                return false;
+            });
         };
         document.addEventListener('pointerdown', onPointerDown);
+        window.addEventListener('keydown', onKeyDown);
         return () => {
             window.removeEventListener('focus', onFocus);
             window.removeEventListener('blur', onBlur);
+            offWinActive();
             document.removeEventListener('pointerdown', onPointerDown);
+            window.removeEventListener('keydown', onKeyDown);
         };
+    }, []);
+
+    useEffect(() => {
+        if (!isMyGo()) return;
+        return onFileDrop(({paths}) => {
+            setDraggingFile(false);
+            dragDepthRef.current = 0;
+            if (paths && paths.length > 0) dropHandlerRef.current(paths);
+        });
     }, []);
 
     useEffect(() => {
@@ -889,9 +844,9 @@ function App() {
         })();
     }, []);
 
-    function addToast(title: string, body: string) {
+    function addToast(title: string, body: string, peer?: string) {
         const id = ++seq.current;
-        setToasts((t) => [...t, {id, title, body}]);
+        setToasts((t) => [...t.slice(-3), {id, title, body, peerKey: peer}]);
         window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4500);
     }
 
@@ -934,16 +889,19 @@ function App() {
 
             if (kind === 'knock') {
                 triggerShake();
-                addToast(`🪟 ${peer.name || peer.ip}`, '戳了你一下');
-                playSound('msg.wav', beep);
+                addToast(`🪟 ${peer.name || peer.ip}`, '戳了你一下', key);
+                if (soundEnabledRef.current) playSound('msg.wav', beep);
                 return;
             }
             const active = selectedRef.current === key && focusRef.current;
             if (!active) {
                 setUnread((u) => ({...u, [key]: (u[key] || 0) + 1}));
-                const body = kind === 'image' ? '[图片]' : m.text || '[新消息]';
-                addToast(peer.name || peer.ip, body.slice(0, 80));
-                playSound('msg.wav', beep);
+                const body =
+                    kind === 'image'
+                        ? '[图片]'
+                        : m.text || (files.length ? `[文件] ${files.join('、')}` : '[新消息]');
+                addToast(peer.name || peer.ip, body.slice(0, 80), key);
+                if (soundEnabledRef.current) playSound('msg.wav', beep);
                 sysNotify(peer.name || '内网通', body.slice(0, 120));
             }
         });
@@ -995,6 +953,20 @@ function App() {
         document.title = (totalUnread ? `(${totalUnread}) ` : '') + '内网通';
     }, [totalUnread]);
 
+    const lastByPeer = useMemo(() => {
+        const map: Record<string, {text: string; time: string}> = {};
+        Object.keys(convs).forEach((key) => {
+            const msgs = convs[key];
+            if (!msgs || msgs.length === 0) return;
+            const last = msgs[msgs.length - 1];
+            map[key] = {
+                text: msgPreviewText(last).slice(0, 40),
+                time: last.time || '',
+            };
+        });
+        return map;
+    }, [convs]);
+
     // Conversations whose peer is no longer online still have saved history;
     // surface them in the sidebar instead of hiding them until the peer
     // reappears.
@@ -1007,11 +979,6 @@ function App() {
             if (msgs.length === 0) return;
             const last = msgs[msgs.length - 1];
             const {ip, port} = parsePeerKey(key);
-            const preview =
-                last.kind === 'knock'
-                    ? '窗口抖动'
-                    : last.text.replace(/\s+/g, ' ').trim() ||
-                      (last.files.length ? `[文件] ${last.files.join('、')}` : '');
             out.push({
                 name: last.peerName || ip,
                 group: '',
@@ -1021,13 +988,18 @@ function App() {
                 absence: true,
                 utf8: false,
                 offline: true,
-                lastText: preview.slice(0, 40),
+                lastText: msgPreviewText(last).slice(0, 40),
                 lastAt: last.time,
             });
         });
-        out.sort((a, b) => (b.lastAt || '').localeCompare(a.lastAt || '') || a.name.localeCompare(b.name));
+        out.sort((a, b) => {
+            const ua = unread[peerKey(a)] || 0;
+            const ub = unread[peerKey(b)] || 0;
+            if ((ua > 0) !== (ub > 0)) return ub > 0 ? 1 : -1;
+            return (b.lastAt || '').localeCompare(a.lastAt || '') || a.name.localeCompare(b.name);
+        });
         return out;
-    }, [convs, members]);
+    }, [convs, members, unread]);
 
     const selected = useMemo(
         () =>
@@ -1038,9 +1010,44 @@ function App() {
     );
     const selectedOffline = !!selected && !members.some((m) => peerKey(m) === selectedKey);
 
+    const chat = selectedKey ? convs[selectedKey] || [] : [];
+
+    // Scroll management: jump immediately when switching chats; only auto-scroll
+    // on new messages if already near bottom or the user sent the message.
     useEffect(() => {
+        const switched = prevSelectedRef.current !== selectedKey;
+        prevSelectedRef.current = selectedKey;
+        if (switched) {
+            stickToBottomRef.current = true;
+            setHasNewBelow(false);
+            setEmojiOpen(false);
+            requestAnimationFrame(() => {
+                bottomRef.current?.scrollIntoView({behavior: 'auto'});
+            });
+            return;
+        }
+        const last = chat[chat.length - 1];
+        if (stickToBottomRef.current || last?.dir === 'out') {
+            setHasNewBelow(false);
+            bottomRef.current?.scrollIntoView({behavior: 'smooth'});
+        } else if (last) {
+            setHasNewBelow(true);
+        }
+    }, [chat, selectedKey, typing]);
+
+    function onMessagesScroll() {
+        const el = messagesRef.current;
+        if (!el) return;
+        const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 72;
+        stickToBottomRef.current = nearBottom;
+        if (nearBottom) setHasNewBelow(false);
+    }
+
+    function scrollToBottom() {
+        stickToBottomRef.current = true;
+        setHasNewBelow(false);
         bottomRef.current?.scrollIntoView({behavior: 'smooth'});
-    }, [convs, selectedKey, typing]);
+    }
 
     const filteredMembers = useMemo(() => {
         const q = search.trim().toLowerCase();
@@ -1057,22 +1064,33 @@ function App() {
     const groupedMembers = useMemo(() => {
         const groups = new Map<string, Member[]>();
         filteredMembers.forEach((m) => {
-            const name = (m.group || '').trim() || DEFAULT_GROUP;
-            const list = groups.get(name) || [];
+            const gname = (m.group || '').trim() || DEFAULT_GROUP;
+            const list = groups.get(gname) || [];
             list.push(m);
-            groups.set(name, list);
+            groups.set(gname, list);
         });
-        const out = Array.from(groups.entries()).map(([name, list]) => ({name, members: list}));
+        const out = Array.from(groups.entries()).map(([gname, list]) => {
+            const sorted = [...list].sort((a, b) => {
+                const ka = peerKey(a);
+                const kb = peerKey(b);
+                const ua = unread[ka] || 0;
+                const ub = unread[kb] || 0;
+                if ((ua > 0) !== (ub > 0)) return ub > 0 ? 1 : -1;
+                const ta = lastByPeer[ka]?.time || '';
+                const tb = lastByPeer[kb]?.time || '';
+                if (ta !== tb) return tb.localeCompare(ta);
+                if (a.absence !== b.absence) return a.absence ? 1 : -1;
+                return (a.name || a.ip).localeCompare(b.name || b.ip);
+            });
+            return {name: gname, members: sorted};
+        });
         out.sort((a, b) => {
             if (a.name === DEFAULT_GROUP) return -1;
             if (b.name === DEFAULT_GROUP) return 1;
             return a.name.localeCompare(b.name);
         });
         return out;
-    }, [filteredMembers]);
-    const showGroupHeaders =
-        groupedMembers.length > 1 ||
-        (groupedMembers.length === 1 && groupedMembers[0].name !== DEFAULT_GROUP);
+    }, [filteredMembers, unread, lastByPeer]);
 
     const filteredHistory = useMemo(() => {
         const q = search.trim().toLowerCase();
@@ -1086,6 +1104,14 @@ function App() {
     }, [historyContacts, search]);
 
     const transferList = Object.values(transfers).slice(-30).reverse();
+    const runningTransfersCount = useMemo(
+        () => Object.values(transfers).filter((t) => t.state === 'running').length,
+        [transfers],
+    );
+    const finishedTransfersCount = useMemo(
+        () => Object.values(transfers).filter((t) => t.state !== 'running').length,
+        [transfers],
+    );
 
     async function toggle() {
         setError('');
@@ -1102,6 +1128,25 @@ function App() {
             persist(name, downloadDir, autoReceive, myAvatar, trayMode);
             await Start(name, downloadDir, autoReceive);
             setRunning(true);
+            setFilesDirty(false);
+        } catch (e: any) {
+            setError(String(e));
+        }
+    }
+
+    async function restartEngine() {
+        setError('');
+        try {
+            persist(name, downloadDir, autoReceive, myAvatar, trayMode);
+            if (running) {
+                await Stop();
+                setRunning(false);
+                setMembers([]);
+            }
+            await Start(name, downloadDir, autoReceive);
+            setRunning(true);
+            setFilesDirty(false);
+            addToast('引擎已重启', '新的文件接收设置已生效');
         } catch (e: any) {
             setError(String(e));
         }
@@ -1115,11 +1160,25 @@ function App() {
         if (!offline) OpenYou(m.ip, m.port).catch(() => undefined);
     }
 
+    function jumpToToastPeer(t: Toast) {
+        setToasts((x) => x.filter((y) => y.id !== t.id));
+        if (!t.peerKey) return;
+        const found =
+            members.find((m) => peerKey(m) === t.peerKey) ||
+            historyContacts.find((m) => peerKey(m) === t.peerKey);
+        if (found) {
+            setShowSettings(false);
+            if (window.innerWidth <= 880) setShowTransfers(false);
+            selectPeer(found, !members.some((m) => peerKey(m) === t.peerKey));
+        }
+    }
+
     async function send() {
         const m = selected;
         if (!m || selectedOffline || !input.trim()) return;
         const text = input;
         setInput('');
+        setEmojiOpen(false);
         window.clearTimeout(typingTimer.current);
         SendTyping(m.ip, m.port, false).catch(() => undefined);
         try {
@@ -1152,6 +1211,23 @@ function App() {
         }, 3000);
     }
 
+    function insertEmoji(emoji: string) {
+        const el = textareaRef.current;
+        if (!el) {
+            setInput((v) => v + emoji);
+            return;
+        }
+        const start = el.selectionStart ?? input.length;
+        const end = el.selectionEnd ?? input.length;
+        const next = input.slice(0, start) + emoji + input.slice(end);
+        onInputChange(next);
+        requestAnimationFrame(() => {
+            el.focus();
+            const pos = start + emoji.length;
+            el.setSelectionRange(pos, pos);
+        });
+    }
+
     async function knock() {
         const m = selected;
         if (!m || selectedOffline) return;
@@ -1163,6 +1239,34 @@ function App() {
         triggerShake();
     }
 
+    async function sendPaths(paths: string[], caption = '') {
+        const m = selected;
+        if (!m || selectedOffline || showSettings) {
+            addToast('无法发送文件', '请先选择一位在线联系人');
+            return;
+        }
+        const valid = paths.filter((p) => p);
+        if (valid.length === 0) return;
+        try {
+            const files = await SendFiles(m.ip, m.port, caption, valid);
+            if (caption) setInput('');
+            addConv(peerKey(m), {
+                dir: 'out',
+                kind: 'text',
+                text: caption,
+                files: (files || []).map((f: any) => f.Name),
+                time: stampNow(),
+                peerName: m.name || m.ip,
+            });
+        } catch (e: any) {
+            setError(String(e));
+        }
+    }
+
+    dropHandlerRef.current = (paths: string[]) => {
+        sendPaths(paths, '');
+    };
+
     async function attach(kind: 'file' | 'folder') {
         const m = selected;
         if (!m || selectedOffline) return;
@@ -1170,18 +1274,40 @@ function App() {
             const paths = kind === 'file' ? await PickFiles() : [await PickFolder()];
             const valid = (paths || []).filter((p) => p);
             if (valid.length === 0) return;
-            const files = await SendFiles(m.ip, m.port, input, valid);
-            setInput('');
-            addConv(peerKey(m), {
-                dir: 'out',
-                kind: 'text',
-                text: '',
-                files: (files || []).map((f: any) => f.Name),
-                time: stampNow(),
-                peerName: m.name || m.ip,
-            });
+            await sendPaths(valid, input.trim());
         } catch (e: any) {
             setError(String(e));
+        }
+    }
+
+    function onChatDragEnter(e: DragEvent<HTMLElement>) {
+        if (!selected || selectedOffline) return;
+        if (!e.dataTransfer?.types?.includes('Files')) return;
+        e.preventDefault();
+        dragDepthRef.current += 1;
+        setDraggingFile(true);
+    }
+
+    function onChatDragOver(e: DragEvent<HTMLElement>) {
+        if (!selected || selectedOffline) return;
+        if (!e.dataTransfer?.types?.includes('Files')) return;
+        e.preventDefault();
+    }
+
+    function onChatDragLeave(e: DragEvent<HTMLElement>) {
+        if (!e.dataTransfer?.types?.includes('Files')) return;
+        e.preventDefault();
+        dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+        if (dragDepthRef.current === 0) setDraggingFile(false);
+    }
+
+    function onChatDrop(e: DragEvent<HTMLElement>) {
+        if (!e.dataTransfer?.types?.includes('Files')) return;
+        e.preventDefault();
+        dragDepthRef.current = 0;
+        setDraggingFile(false);
+        if (!isMyGo()) {
+            addToast('浏览器预览模式不支持直接拖拽路径', '请点击回形针按钮选择文件');
         }
     }
 
@@ -1287,6 +1413,19 @@ function App() {
         r.readAsDataURL(file);
     }
 
+    async function pickDownloadDir() {
+        try {
+            const p = await PickFolder();
+            if (p) {
+                setDownloadDir(p);
+                persist(name, p, autoReceive, myAvatar, trayMode);
+                if (running) setFilesDirty(true);
+            }
+        } catch (e: any) {
+            setError(String(e));
+        }
+    }
+
     async function pickShareDir() {
         try {
             const p = await PickFolder();
@@ -1331,18 +1470,42 @@ function App() {
         }
     }
 
-    async function copyText(v: string) {
+    async function copyText(v: string, silent = false) {
         try {
             await navigator.clipboard.writeText(v);
-            addToast('已复制', v);
+            if (!silent) addToast('已复制', v);
         } catch {
             try {
                 await CopyText(v);
-                addToast('已复制', v);
+                if (!silent) addToast('已复制', v);
             } catch {
-                setError('复制失败，请手动选择链接');
+                setError('复制失败，请手动选择内容');
             }
         }
+    }
+
+    async function copyMsg(msg: ChatMsg) {
+        const parts: string[] = [];
+        if (msg.text) parts.push(msg.text);
+        if (msg.files.length) parts.push(msg.files.map((f) => `[文件] ${f}`).join('\n'));
+        const content = parts.join('\n').trim();
+        if (!content) return;
+        await copyText(content, true);
+        setCopiedMsgId(msg.id);
+        window.setTimeout(() => {
+            setCopiedMsgId((cur) => (cur === msg.id ? null : cur));
+        }, 1400);
+    }
+
+    function clearCurrentChat() {
+        if (!selected || !selectedKey) return;
+        if (!window.confirm(`确定清空与「${selected.name || selected.ip}」的聊天记录吗？`)) return;
+        setConvs((c) => {
+            const next = {...c};
+            delete next[selectedKey];
+            return next;
+        });
+        if (selectedOffline) setSelectedKey('');
     }
 
     // Prefer the share URL on the same /24 as the peer, so cross-subnet setups
@@ -1394,7 +1557,7 @@ function App() {
 
     async function refresh() {
         if (!running) {
-            setError('尚未启动：请先点右上角「启动」。');
+            setError('尚未启动：请先点左侧栏底部电源按钮启动。');
             return;
         }
         try {
@@ -1415,28 +1578,40 @@ function App() {
 
     async function doScan() {
         if (!running) {
-            setError('尚未启动：请先点右上角「启动」。');
+            setError('尚未启动：请先点左侧栏底部电源按钮启动。');
             return;
         }
         try {
             await Scan(scanTarget.trim());
             setError('');
+            addToast('网段扫描', `正在扫描 ${scanTarget.trim() || DEFAULT_SCAN_TARGET}…`);
             [1500, 4000, 8000].forEach((t) => setTimeout(() => GetMembers().then((m: any) => setMembers(m || [])), t));
         } catch (e: any) {
             setError(String(e));
         }
     }
 
-    async function addPeer() {
-        const ip = peerIp.trim();
+    async function addPeer(targetIp?: string) {
+        const ip = (targetIp ?? peerIp).trim();
         if (!ip) return;
         try {
             await AddPeer(ip);
-            setPeerIp('');
+            if (!targetIp) setPeerIp('');
+            addToast('直连用户', `正在尝试连接 ${ip}…`);
             [800, 2000].forEach((t) => setTimeout(() => GetMembers().then((m: any) => setMembers(m || [])), t));
         } catch (e: any) {
             setError(String(e));
         }
+    }
+
+    function clearFinishedTransfers() {
+        setTransfers((prev) => {
+            const next: Record<string, Transfer> = {};
+            Object.entries(prev).forEach(([id, t]) => {
+                if (t.state === 'running') next[id] = t;
+            });
+            return next;
+        });
     }
 
     function startResize(e: {preventDefault(): void; clientX: number}) {
@@ -1459,6 +1634,7 @@ function App() {
     function contactRow(m: Member) {
         const key = peerKey(m);
         const n = unread[key] || 0;
+        const recent = lastByPeer[key];
         return (
             <div
                 key={key}
@@ -1467,13 +1643,20 @@ function App() {
                 onClick={() => selectPeer(m)}
             >
                 <div className="avatar-wrap">
-                    <Avatar name={m.name} size={28} />
+                    <Avatar name={m.name} size={36} />
                     <span className={'presence' + (m.absence ? ' off' : '')} />
                 </div>
                 <div className="contact-info">
-                    <div className="contact-name">{m.name || m.ip}</div>
+                    <div className="contact-top">
+                        <span className="contact-name">{m.name || m.ip}</span>
+                        {recent?.time && <span className="contact-time">{fmtStamp(recent.time)}</span>}
+                    </div>
                     <div className="contact-sub">
-                        <span className="mono">{m.ip}</span>
+                        {recent?.text ? (
+                            <span className="preview" title={recent.text}>{recent.text}</span>
+                        ) : (
+                            <span className="mono">{m.ip}</span>
+                        )}
                         {m.absence && <span className="tag">离开</span>}
                     </div>
                 </div>
@@ -1483,33 +1666,69 @@ function App() {
         );
     }
 
-    const chat = selectedKey ? convs[selectedKey] || [] : [];
     const nightOffAdapterName =
         adapters.find((a) => String(a.index) === nightOffAdapter)?.name || nightOffAdapter || '未选择';
+    const trimmedSearch = search.trim();
+    const searchIsIp = isIPv4(trimmedSearch);
 
     return (
         <div
-            className={'app' + (selected && !showSettings ? ' has-chat' : '') + (showSettings ? ' settings-open' : '') + (shake ? ' shake' : '')}
+            className={
+                'app' +
+                (selected && !showSettings ? ' has-chat' : '') +
+                (showSettings ? ' settings-open' : '') +
+                (shake ? ' shake' : '')
+            }
             style={{'--sidebar-w': `${sidebarW}px`} as CSSProperties}
         >
-            <nav className="fnrail">
-                <button className="rail-tab active" title="好友"><Icon name="user" size={20} /></button>
-                <button className="rail-tab" title="传输" onClick={() => setShowTransfers((v) => !v)}><Icon name="share" size={20} /></button>
-                <div className="rail-spacer" />
-                <button className="rail-tab" title="查找用户" onClick={refresh} disabled={!running}>
-                    <Icon name="refresh" size={19} />
+            <nav className="fnrail" aria-label="主导航">
+                <button
+                    className={'rail-tab' + (!showSettings ? ' active' : '')}
+                    title="好友列表"
+                    onClick={() => {
+                        setShowSettings(false);
+                        if (window.innerWidth <= 880) setShowTransfers(false);
+                    }}
+                >
+                    <Icon name="user" size={20} />
+                    {totalUnread > 0 && <span className="rail-badge">{totalUnread > 99 ? '99+' : totalUnread}</span>}
+                    <span className="rail-text">好友</span>
                 </button>
-                <button className="rail-tab" title="设置" onClick={() => setShowSettings(true)}>
+                <button
+                    className={'rail-tab' + (showTransfers && !showSettings ? ' active' : '')}
+                    title="文件传输"
+                    onClick={() => {
+                        setShowSettings(false);
+                        setShowTransfers((v) => !v);
+                    }}
+                >
+                    <Icon name="share" size={20} />
+                    {runningTransfersCount > 0 && <span className="rail-badge ok">{runningTransfersCount}</span>}
+                    <span className="rail-text">传输</span>
+                </button>
+                <div className="rail-spacer" />
+                <button className="rail-tab" title="查找用户（广播与跨网段扫描）" onClick={refresh} disabled={!running}>
+                    <Icon name="refresh" size={19} />
+                    <span className="rail-text">查找</span>
+                </button>
+                <button
+                    className={'rail-tab' + (showSettings ? ' active' : '')}
+                    title="设置"
+                    onClick={() => setShowSettings((v) => !v)}
+                >
                     <Icon name="settings" size={19} />
+                    <span className="rail-text">设置</span>
                 </button>
                 <button
                     className={'rail-tab' + (running ? ' online' : '')}
-                    title={running ? '离线' : '上线'}
+                    title={running ? '点击离线' : '点击上线'}
                     onClick={toggle}
                 >
                     <Icon name="power" size={19} />
+                    <span className="rail-text">{running ? '在线' : '启动'}</span>
                 </button>
             </nav>
+
             <aside className="sidebar">
                 <div className="me">
                     <button className="me-avatar-btn" title="点击更换头像" onClick={() => setShowAvatars(true)}>
@@ -1528,7 +1747,7 @@ function App() {
                         />
                         <div className="me-status">
                             <span className={running ? 'dot on' : 'dot'} />
-                            {running ? '在线' : '未启动'}
+                            {running ? `在线 · ${members.length} 人` : '未启动'}
                         </div>
                     </div>
                     <button
@@ -1542,22 +1761,61 @@ function App() {
                 </div>
 
                 <div className="search">
+                    <span className="search-ico"><Icon name="search" size={14} /></span>
                     <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索用户 / IP" />
+                    {search && (
+                        <button className="search-clear" title="清除搜索" onClick={() => setSearch('')}>
+                            <Icon name="x" size={13} />
+                        </button>
+                    )}
                 </div>
 
                 <div className="list">
                     {filteredMembers.length === 0 && filteredHistory.length === 0 && (
-                        <div className="empty">{running ? '未发现在线用户' : '点击「启动」开始'}</div>
+                        <div className="empty-state">
+                            <div className="empty-msg">
+                                {running
+                                    ? trimmedSearch
+                                        ? `没有匹配「${trimmedSearch}」的用户`
+                                        : '暂未发现局域网在线用户'
+                                    : '服务尚未启动'}
+                            </div>
+                            <div className="empty-actions">
+                                {!running ? (
+                                    <button className="btn primary" onClick={toggle}>立即启动</button>
+                                ) : (
+                                    <>
+                                        {searchIsIp && (
+                                            <button className="btn primary" onClick={() => addPeer(trimmedSearch)}>
+                                                直连 {trimmedSearch}
+                                            </button>
+                                        )}
+                                        <button className="btn" onClick={refresh}>重新查找</button>
+                                        <button
+                                            className="btn"
+                                            onClick={() => {
+                                                setSettingsTab('network');
+                                                setShowSettings(true);
+                                            }}
+                                        >
+                                            跨网段直连
+                                        </button>
+                                    </>
+                                )}
+                            </div>
+                        </div>
                     )}
                     {groupedMembers.map((g) => (
                         <Fragment key={g.name}>
-                            {showGroupHeaders && (
-                                <div className="list-section">{g.name === DEFAULT_GROUP ? '在线用户' : g.name}</div>
-                            )}
+                            <div className="list-section">
+                                {g.name === DEFAULT_GROUP ? '在线用户' : g.name} · {g.members.length}
+                            </div>
                             {g.members.map(contactRow)}
                         </Fragment>
                     ))}
-                    {filteredHistory.length > 0 && <div className="list-section">陌生人</div>}
+                    {filteredHistory.length > 0 && (
+                        <div className="list-section">历史联系人 · {filteredHistory.length}</div>
+                    )}
                     {filteredHistory.map((m) => {
                         const key = peerKey(m);
                         const n = unread[key] || 0;
@@ -1568,17 +1826,21 @@ function App() {
                                 onClick={() => selectPeer(m, true)}
                             >
                                 <div className="avatar-wrap">
-                                    <Avatar name={m.name} size={28} />
+                                    <Avatar name={m.name} size={36} />
                                     <span className="presence off" />
                                 </div>
                                 <div className="contact-info">
-                                    <div className="contact-name">{m.name || m.ip}</div>
+                                    <div className="contact-top">
+                                        <span className="contact-name">{m.name || m.ip}</span>
+                                        {m.lastAt && <span className="contact-time">{fmtStamp(m.lastAt)}</span>}
+                                    </div>
                                     <div className="contact-sub">
-                                        <span className="mono">{m.ip}</span>
-                                        {m.lastText && (
+                                        {m.lastText ? (
                                             <span className="preview" title={m.lastText}>
                                                 {m.lastText}
                                             </span>
+                                        ) : (
+                                            <span className="mono">{m.ip}</span>
                                         )}
                                     </div>
                                 </div>
@@ -1597,7 +1859,13 @@ function App() {
                 onMouseDown={startResize}
             />
 
-            <main className="chat">
+            <main
+                className="chat"
+                onDragEnter={onChatDragEnter}
+                onDragOver={onChatDragOver}
+                onDragLeave={onChatDragLeave}
+                onDrop={onChatDrop}
+            >
                 {selected ? (
                     <>
                         <header className="chat-head">
@@ -1636,85 +1904,142 @@ function App() {
                             </div>
                             <div className="chat-actions">
                                 <button
-                                    className="ghost"
-                                    title={selectedOffline ? '对方不在线' : '窗口抖动'}
-                                    onClick={knock}
+                                    className={'ghost' + (shareInfo?.running ? ' share-on' : '')}
+                                    onClick={sendShareLink}
                                     disabled={selectedOffline}
+                                    title={shareInfo?.running ? '发送我的共享文件夹链接' : '前往设置开启文件夹共享'}
                                 >
-                                    <Icon name="bell" size={14} />
-                                    抖一抖
-                                </button>
-                                <button className="ghost" onClick={() => attach('file')} disabled={selectedOffline}>
-                                    文件
-                                </button>
-                                <button className="ghost" onClick={() => attach('folder')} disabled={selectedOffline}>
-                                    文件夹
+                                    <Icon name="share" size={14} />
+                                    <span>共享</span>
                                 </button>
                                 <button
                                     className="ghost"
-                                    onClick={sendShareLink}
-                                    disabled={selectedOffline}
-                                    title="发送我的共享文件夹链接"
+                                    onClick={clearCurrentChat}
+                                    disabled={chat.length === 0}
+                                    title="清空当前会话记录"
                                 >
-                                    共享
+                                    <Icon name="trash" size={14} />
+                                    <span>清空</span>
                                 </button>
                             </div>
                         </header>
 
-                        <div className="messages">
-                            {chat.length === 0 && !typing[selectedKey] && (
-                                <div className="chat-empty">
-                                    <Avatar name={selected.name} size={58} />
-                                    <div className="chat-empty-title">和 {selected.name} 打个招呼</div>
-                                    <div className="chat-empty-sub">
-                                        <span className="mono">{selected.ip}</span>
-                                        {selected.group && selected.group !== DEFAULT_GROUP && (
-                                            <span className="tag">{selected.group}</span>
-                                        )}
-                                        <span>消息只在本机局域网传输</span>
+                        <div className="messages-wrap">
+                            <div className="messages" ref={messagesRef} onScroll={onMessagesScroll}>
+                                {chat.length === 0 && !typing[selectedKey] && (
+                                    <div className="chat-empty">
+                                        <Avatar name={selected.name} size={58} />
+                                        <div className="chat-empty-title">和 {selected.name} 打个招呼</div>
+                                        <div className="chat-empty-sub">
+                                            <span className="mono">{selected.ip}</span>
+                                            {selected.group && selected.group !== DEFAULT_GROUP && (
+                                                <span className="tag">{selected.group}</span>
+                                            )}
+                                            <span>消息与文件直连传输，支持拖拽文件到此窗口发送</span>
+                                        </div>
                                     </div>
-                                </div>
-                            )}
-                            {chat.map((msg, i) => {
-                                const prev = chat[i - 1];
-                                const grouped =
-                                    !!prev &&
-                                    prev.dir === msg.dir &&
-                                    prev.kind === msg.kind &&
-                                    (prev.text !== '') === (msg.text !== '');
-                                return (
-                                    <div key={msg.id} className={'bubble-row ' + msg.dir + (grouped ? ' grouped' : '')}>
-                                        {msg.dir === 'in' &&
-                                            (grouped ? <div className="avatar-spacer" /> : <Avatar name={selected.name} size={30} />)}
-                                        <div className="bubble-wrap">
-                                            {msg.kind === 'knock' ? (
-                                                <div className="knock-msg">🪟 窗口抖动</div>
-                                            ) : msg.kind === 'image' ? (
-                                                <div className="bubble">[图片]</div>
-                                            ) : (
-                                                <div className="bubble">
-                                                    {msg.text && <div className="text">{renderText(msg.text)}</div>}
-                                                    {msg.files.map((f, j) => (
-                                                        <div className="file" key={j}>📎 {f}</div>
-                                                    ))}
+                                )}
+                                {chat.map((msg, i) => {
+                                    const prev = chat[i - 1];
+                                    const next = chat[i + 1];
+                                    const curDay = dayKey(msg.time);
+                                    const prevDay = prev ? dayKey(prev.time) : '';
+                                    const showDayDivider = !!curDay && curDay !== prevDay;
+                                    const grouped =
+                                        !showDayDivider &&
+                                        !!prev &&
+                                        prev.dir === msg.dir &&
+                                        prev.kind !== 'knock' &&
+                                        msg.kind !== 'knock' &&
+                                        closeInTime(prev.time, msg.time);
+                                    const showStamp =
+                                        !next ||
+                                        next.dir !== msg.dir ||
+                                        next.kind === 'knock' ||
+                                        msg.kind === 'knock' ||
+                                        dayKey(next.time) !== curDay ||
+                                        !closeInTime(msg.time, next.time);
+
+                                    return (
+                                        <Fragment key={msg.id}>
+                                            {showDayDivider && (
+                                                <div className="date-divider">
+                                                    <span>{fmtDayLabel(msg.time)}</span>
                                                 </div>
                                             )}
-                                            <div className="stamp">{fmtStamp(msg.time)}</div>
+                                            <div className={'bubble-row ' + msg.dir + (grouped ? ' grouped' : '')}>
+                                                {msg.dir === 'in' &&
+                                                    (grouped ? (
+                                                        <div className="avatar-spacer" />
+                                                    ) : (
+                                                        <Avatar name={selected.name} size={32} />
+                                                    ))}
+                                                <div className="bubble-wrap">
+                                                    <div className="bubble-line">
+                                                        {msg.kind === 'knock' ? (
+                                                            <div className="knock-msg">🪟 窗口抖动</div>
+                                                        ) : msg.kind === 'image' ? (
+                                                            <div className="bubble">[图片]</div>
+                                                        ) : (
+                                                            <div className="bubble">
+                                                                {msg.text && <div className="text">{renderText(msg.text)}</div>}
+                                                                {msg.files.map((f, j) => (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="file-chip"
+                                                                        key={j}
+                                                                        title="点击打开接收目录"
+                                                                        onClick={() => OpenDownloadDir(downloadDir).catch(() => undefined)}
+                                                                    >
+                                                                        <Icon name="paperclip" size={13} />
+                                                                        <span>{f}</span>
+                                                                    </button>
+                                                                ))}
+                                                            </div>
+                                                        )}
+                                                        {msg.kind !== 'knock' && (msg.text || msg.files.length > 0) && (
+                                                            <div className="bubble-actions">
+                                                                <button
+                                                                    type="button"
+                                                                    className="bubble-act-btn"
+                                                                    title="复制消息"
+                                                                    onClick={() => copyMsg(msg)}
+                                                                >
+                                                                    <Icon name={copiedMsgId === msg.id ? 'check' : 'copy'} size={13} />
+                                                                </button>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                    {showStamp && <div className="stamp">{fmtStamp(msg.time)}</div>}
+                                                </div>
+                                                {msg.dir === 'out' &&
+                                                    (grouped ? (
+                                                        <div className="avatar-spacer" />
+                                                    ) : (
+                                                        <Avatar src={myAvatar} name={name} size={32} />
+                                                    ))}
+                                            </div>
+                                        </Fragment>
+                                    );
+                                })}
+                                {typing[selectedKey] && (
+                                    <div className="bubble-row in">
+                                        <Avatar name={selected.name} size={32} />
+                                        <div className="bubble typing-bubble">
+                                            <span className="tdot" />
+                                            <span className="tdot" />
+                                            <span className="tdot" />
                                         </div>
-                                        {msg.dir === 'out' &&
-                                            (grouped ? <div className="avatar-spacer" /> : <Avatar src={myAvatar} name={name} size={30} />)}
                                     </div>
-                                );
-                            })}
-                            {typing[selectedKey] && (
-                                <div className="bubble-row in">
-                                    <Avatar name={selected.name} size={30} />
-                                    <div className="bubble typing-bubble">
-                                        <span className="tdot" /><span className="tdot" /><span className="tdot" />
-                                    </div>
-                                </div>
+                                )}
+                                <div ref={bottomRef} />
+                            </div>
+                            {hasNewBelow && (
+                                <button type="button" className="new-msg-pill" onClick={scrollToBottom}>
+                                    <Icon name="arrowDown" size={13} />
+                                    <span>有新消息</span>
+                                </button>
                             )}
-                            <div ref={bottomRef} />
                         </div>
 
                         {selectedOffline ? (
@@ -1724,99 +2049,170 @@ function App() {
                         ) : (
                             <footer className="composer">
                                 <div className="composer-toolbar">
-                                    <button className="tool-btn" title="表情" onClick={() => setEmojiOpen((v) => !v)}>😊</button>
-                                    <button className="tool-btn" title="发送文件" onClick={() => attach('file')}>📎</button>
-                                    <button className="tool-btn" title="发送文件夹" onClick={() => attach('folder')}>📁</button>
-                                    <button className="tool-btn" title="窗口抖动" onClick={knock}>🔔</button>
+                                    <button
+                                        className={'tool-btn' + (emojiOpen ? ' active' : '')}
+                                        data-emoji-trigger="true"
+                                        title="表情"
+                                        onClick={() => setEmojiOpen((v) => !v)}
+                                    >
+                                        <Icon name="smile" size={17} />
+                                    </button>
+                                    <button className="tool-btn" title="发送文件" onClick={() => attach('file')}>
+                                        <Icon name="paperclip" size={17} />
+                                    </button>
+                                    <button className="tool-btn" title="发送文件夹" onClick={() => attach('folder')}>
+                                        <Icon name="folder" size={17} />
+                                    </button>
+                                    <button className="tool-btn" title="抖一抖" onClick={knock}>
+                                        <Icon name="bell" size={17} />
+                                    </button>
                                 </div>
-                                <div className="composer-label">请输入消息</div>
                                 <div className="composer-box">
                                     <textarea
+                                        ref={textareaRef}
                                         className="msg-input"
                                         value={input}
                                         onChange={(e) => onInputChange(e.target.value)}
                                         onKeyDown={(e) => {
-                                            if (e.key === 'Enter' && !e.shiftKey) {
+                                            if (e.nativeEvent.isComposing) return;
+                                            if ((e.key === 'Enter' && !e.shiftKey) || (e.altKey && e.key.toLowerCase() === 's')) {
                                                 e.preventDefault();
                                                 send();
                                             }
                                         }}
-                                        placeholder="输入消息，Enter 发送，Shift+Enter 换行"
+                                        placeholder="输入消息…（也可直接拖拽文件到此窗口发送）"
                                         rows={3}
                                     />
                                 </div>
                                 <div className="composer-bottom">
                                     <span className="composer-hint">Enter 发送 · Shift+Enter 换行</span>
                                     <div className="composer-btns">
-                                        <button className="qqghost" onClick={() => setInput('')} disabled={!input}>取消发送</button>
-                                        <button className="send-btn" onClick={send} disabled={!input.trim()}>发送讯息(S)</button>
+                                        <button className="qqghost" onClick={() => setInput('')} disabled={!input}>
+                                            清空
+                                        </button>
+                                        <button className="send-btn" onClick={send} disabled={!input.trim()}>
+                                            发送
+                                        </button>
                                     </div>
                                 </div>
                                 {emojiOpen && (
-                                    <div className="emoji-pop">
+                                    <div className="emoji-pop" ref={emojiWrapRef}>
                                         {EMOJIS.map((e) => (
-                                            <button key={e} onClick={() => { setInput((v) => v + e); setEmojiOpen(false); }}>{e}</button>
+                                            <button key={e} type="button" onClick={() => insertEmoji(e)}>
+                                                {e}
+                                            </button>
                                         ))}
                                     </div>
                                 )}
                             </footer>
                         )}
+
+                        {draggingFile && (
+                            <div className="drop-overlay">
+                                <div className="drop-card">
+                                    <Icon name="paperclip" size={28} />
+                                    <div>松开即可发送文件给 {selected.name}</div>
+                                </div>
+                            </div>
+                        )}
                     </>
                 ) : (
                     <div className="welcome">
-                        <div className="welcome-logo"><PawMark size={56} /></div>
+                        <div className="welcome-logo">
+                            <PawMark size={56} />
+                        </div>
                         <div className="welcome-title">内网通</div>
                         <div className="welcome-sub">局域网通讯与文件传输</div>
-                        <div className="welcome-hint">{running ? '从左侧选择一位用户开始聊天' : '点击右上角「启动」开始使用'}</div>
+                        <div className="welcome-hint">
+                            {running ? '从左侧选择一位用户开始聊天，或拖入文件发送' : '服务已停止，点击下方按钮启动'}
+                        </div>
+                        {!running && (
+                            <button className="btn primary" style={{marginTop: 8}} onClick={toggle}>
+                                立即启动服务
+                            </button>
+                        )}
                     </div>
                 )}
             </main>
 
             <aside className={'transfers' + (showTransfers ? '' : ' collapsed')}>
-                {showTransfers ? (
-                    <>
-                        <div className="panel-head">
-                            <span>传输</span>
-                            <div className="panel-head-actions">
-                                <button className="link" onClick={() => OpenDownloadDir(downloadDir)}>目录</button>
-                                <button className="link" onClick={() => setShowTransfers(false)}>收起 ›</button>
+                <div className="panel-head">
+                    <span>传输{runningTransfersCount > 0 ? ` (${runningTransfersCount})` : ''}</span>
+                    <div className="panel-head-actions">
+                        {finishedTransfersCount > 0 && (
+                            <button className="link" onClick={clearFinishedTransfers}>
+                                清空
+                            </button>
+                        )}
+                        <button className="link" onClick={() => OpenDownloadDir(downloadDir)}>
+                            目录
+                        </button>
+                        <button className="link" onClick={() => setShowTransfers(false)}>
+                            收起 ›
+                        </button>
+                    </div>
+                </div>
+                <div className="transfer-list">
+                    {transferList.length === 0 && <div className="empty">暂无文件传输记录</div>}
+                    {transferList.map((t) => {
+                        const pct = t.size > 0 ? Math.min(100, Math.round((t.done / t.size) * 100)) : t.state === 'done' ? 100 : 0;
+                        const canOpen = t.direction !== 'send' && t.state === 'done';
+                        return (
+                            <div
+                                className={'transfer' + (canOpen ? ' clickable' : '')}
+                                key={t.id}
+                                title={canOpen ? '点击打开下载目录' : t.name}
+                                onClick={() => {
+                                    if (canOpen) OpenDownloadDir(downloadDir).catch(() => undefined);
+                                }}
+                            >
+                                <div className="t-row">
+                                    <span className="t-dir">{t.direction === 'send' ? '↑' : '↓'}</span>
+                                    <span className="t-name" title={t.name}>
+                                        {t.name}
+                                    </span>
+                                    <span className={'t-state ' + t.state}>{transferStateText(t.state)}</span>
+                                </div>
+                                <div className="bar">
+                                    <div className={'fill ' + t.state} style={{width: pct + '%'}} />
+                                </div>
+                                <div className="t-sub">
+                                    {t.peer ? `${t.peer} · ` : ''}
+                                    {t.size > 0 ? `${fmtSize(t.done)} / ${fmtSize(t.size)}` : fmtSize(t.done)}
+                                    {t.error ? ` · ${t.error}` : ''}
+                                </div>
                             </div>
-                        </div>
-                        <div className="transfer-list">
-                            {transferList.length === 0 && <div className="empty">暂无传输</div>}
-                            {transferList.map((t) => {
-                                const pct = t.size > 0 ? Math.min(100, Math.round((t.done / t.size) * 100)) : t.state === 'done' ? 100 : 0;
-                                return (
-                                    <div className="transfer" key={t.id}>
-                                        <div className="t-row">
-                                            <span className="t-dir">{t.direction === 'send' ? '↑' : '↓'}</span>
-                                            <span className="t-name" title={t.name}>{t.name}</span>
-                                            <span className={'t-state ' + t.state}>{t.state}</span>
-                                        </div>
-                                        <div className="bar"><div className="fill" style={{width: pct + '%'}} /></div>
-                                        <div className="t-sub">
-                                            {t.size > 0 ? `${fmtSize(t.done)} / ${fmtSize(t.size)}` : fmtSize(t.done)}
-                                            {t.error ? ` · ${t.error}` : ''}
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </>
-                ) : (
-                    <button className="rail-btn" title="展开传输面板" onClick={() => setShowTransfers(true)}>
-                        <span className="rail-arrow"><Icon name="chevronLeft" size={16} /></span>
-                        <span className="rail-label">传输</span>
-                    </button>
-                )}
+                        );
+                    })}
+                </div>
             </aside>
 
-            {error && <div className="error-bar" onClick={() => setError('')}>⚠ {error}</div>}
+            {error && (
+                <div className="error-bar" role="alert">
+                    <span className="error-text">⚠ {error}</span>
+                    <button className="error-close" aria-label="关闭错误提示" onClick={() => setError('')}>
+                        <Icon name="x" size={14} />
+                    </button>
+                </div>
+            )}
 
             <div className="toasts">
                 {toasts.map((t) => (
-                    <div className="toast" key={t.id} onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))}>
-                        <div className="toast-title">{t.title}</div>
+                    <div className="toast" key={t.id} onClick={() => jumpToToastPeer(t)}>
+                        <div className="toast-head">
+                            <div className="toast-title">{t.title}</div>
+                            <button
+                                type="button"
+                                className="toast-x"
+                                aria-label="关闭通知"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    setToasts((x) => x.filter((y) => y.id !== t.id));
+                                }}
+                            >
+                                <Icon name="x" size={12} />
+                            </button>
+                        </div>
                         <div className="toast-body">{t.body}</div>
                     </div>
                 ))}
@@ -1827,7 +2223,9 @@ function App() {
                     <div className="modal" onClick={(e) => e.stopPropagation()}>
                         <div className="modal-head">
                             <span>选择头像</span>
-                            <button className="icon-btn" onClick={() => setShowAvatars(false)}>✕</button>
+                            <button className="icon-btn" onClick={() => setShowAvatars(false)} aria-label="关闭">
+                                <Icon name="x" size={16} />
+                            </button>
                         </div>
                         <div className="modal-body">
                             <div className="avatar-grid">
@@ -1838,13 +2236,22 @@ function App() {
                                         onClick={() => chooseAvatar('builtin:' + i)}
                                         title={'头像 ' + (i + 1)}
                                     >
-                                        <img src={avatarSrc(i)} width={64} height={64} alt="" style={{borderRadius: '50%', objectFit: 'cover'}} />
+                                        <img
+                                            src={avatarSrc(i)}
+                                            width={64}
+                                            height={64}
+                                            alt=""
+                                            style={{borderRadius: '50%', objectFit: 'cover'}}
+                                        />
                                     </button>
                                 ))}
                             </div>
                             <div className="divider">自定义</div>
                             <div className="inline">
-                                <button className="btn" onClick={() => chooseAvatar('builtin:' + Math.floor(Math.random() * AVATAR_COUNT))}>
+                                <button
+                                    className="btn"
+                                    onClick={() => chooseAvatar('builtin:' + Math.floor(Math.random() * AVATAR_COUNT))}
+                                >
                                     随机一个
                                 </button>
                                 <label className="btn file-btn">
@@ -1870,311 +2277,423 @@ function App() {
                 <main className="settings-page">
                     <header className="settings-head">
                         <h2>设置</h2>
-                        <button className="icon-btn" onClick={() => setShowSettings(false)} aria-label="关闭设置">✕</button>
+                        <button className="icon-btn" onClick={() => setShowSettings(false)} aria-label="关闭设置">
+                            <Icon name="x" size={18} />
+                        </button>
                     </header>
                     <div className="settings-layout">
-                            <nav className="settings-nav">
-                                {SETTINGS_TABS.map((t) => (
-                                    <button
-                                        key={t.key}
-                                        className={'settings-tab' + (settingsTab === t.key ? ' active' : '')}
-                                        onClick={() => setSettingsTab(t.key)}
-                                    >
-                                        <span className="tab-ico"><Icon name={t.icon} size={15} /></span>
-                                        {t.label}
-                                    </button>
-                                ))}
-                            </nav>
-                            <div className="settings-content">
-                                {settingsTab === 'profile' && (
-                                    <section className="pane">
-                                        <h4>个人资料</h4>
-                                        <label className="field">
-                                            <span>昵称</span>
-                                            <input
-                                                value={name}
-                                                onChange={(e) => setName(e.target.value)}
-                                                onBlur={applyName}
-                                                onKeyDown={(e) => {
-                                                    if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-                                                }}
-                                            />
-                                        </label>
-                                        <div className="field row">
-                                            <Avatar src={myAvatar} name={name} size={44} />
-                                            <button className="btn" onClick={() => setShowAvatars(true)}>更换头像</button>
-                                        </div>
-                                        <p className="hint">修改昵称会自动广播给局域网内其他人；其他人的头像默认随机生成。</p>
-                                    </section>
-                                )}
+                        <nav className="settings-nav">
+                            {SETTINGS_TABS.map((t) => (
+                                <button
+                                    key={t.key}
+                                    className={'settings-tab' + (settingsTab === t.key ? ' active' : '')}
+                                    onClick={() => setSettingsTab(t.key)}
+                                >
+                                    <span className="tab-ico">
+                                        <Icon name={t.icon} size={15} />
+                                    </span>
+                                    {t.label}
+                                </button>
+                            ))}
+                        </nav>
+                        <div className="settings-content">
+                            {settingsTab === 'profile' && (
+                                <section className="pane">
+                                    <h4>个人资料</h4>
+                                    <label className="field">
+                                        <span>昵称</span>
+                                        <input
+                                            value={name}
+                                            onChange={(e) => setName(e.target.value)}
+                                            onBlur={applyName}
+                                            onKeyDown={(e) => {
+                                                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                                            }}
+                                        />
+                                    </label>
+                                    <div className="field row">
+                                        <Avatar src={myAvatar} name={name} size={44} />
+                                        <button className="btn" onClick={() => setShowAvatars(true)}>
+                                            更换头像
+                                        </button>
+                                    </div>
+                                    <p className="hint">修改昵称会自动广播给局域网内其他人；其他人的头像默认随机生成。</p>
 
-                                {settingsTab === 'files' && (
-                                    <section className="pane">
-                                        <h4>文件</h4>
-                                        <label className="field">
-                                            <span>接收目录（下次启动生效）</span>
+                                    <div className="divider">界面外观</div>
+                                    <div className="inline">
+                                        <button
+                                            className={'btn' + (theme === 'light' ? ' primary' : '')}
+                                            onClick={() => setTheme('light')}
+                                        >
+                                            浅色模式
+                                        </button>
+                                        <button
+                                            className={'btn' + (theme === 'dark' ? ' primary' : '')}
+                                            onClick={() => setTheme('dark')}
+                                        >
+                                            深色模式
+                                        </button>
+                                    </div>
+                                </section>
+                            )}
+
+                            {settingsTab === 'files' && (
+                                <section className="pane">
+                                    <h4>文件接收</h4>
+                                    <label className="field">
+                                        <span>接收目录</span>
+                                        <div className="inline">
                                             <input
                                                 value={downloadDir}
                                                 onChange={(e) => {
                                                     setDownloadDir(e.target.value);
                                                     persist(name, e.target.value, autoReceive, myAvatar, trayMode);
+                                                    if (running) setFilesDirty(true);
                                                 }}
                                             />
+                                            <button className="btn" onClick={pickDownloadDir}>
+                                                选择
+                                            </button>
+                                            <button
+                                                className="btn"
+                                                onClick={() => OpenDownloadDir(downloadDir).catch((e) => setError(String(e)))}
+                                            >
+                                                打开
+                                            </button>
+                                        </div>
+                                    </label>
+                                    <label className="field row">
+                                        <input
+                                            type="checkbox"
+                                            checked={autoReceive}
+                                            onChange={(e) => {
+                                                setAutoReceive(e.target.checked);
+                                                persist(name, downloadDir, e.target.checked, myAvatar, trayMode);
+                                                if (running) setFilesDirty(true);
+                                            }}
+                                        />
+                                        <span>自动接收文件</span>
+                                    </label>
+                                    <div className="field row">
+                                        <p className="hint" style={{flex: 1}}>
+                                            {filesDirty
+                                                ? '文件设置已变更，需重启服务使其生效。'
+                                                : '修改接收目录或自动接收后，重启服务生效。'}
+                                        </p>
+                                        {filesDirty && running && (
+                                            <button className="btn primary" onClick={restartEngine}>
+                                                立即重启服务
+                                            </button>
+                                        )}
+                                    </div>
+
+                                    <div className="divider">聊天记录</div>
+                                    <div className="field row">
+                                        <button
+                                            className="btn"
+                                            onClick={() => {
+                                                if (!window.confirm('确定清空全部聊天记录吗？此操作不可恢复。')) return;
+                                                setConvs({});
+                                                ClearHistory().catch(() => undefined);
+                                                addToast('已清空', '本机聊天记录已清除');
+                                            }}
+                                        >
+                                            清空全部聊天记录
+                                        </button>
+                                        <span className="muted">保存在本机</span>
+                                    </div>
+                                </section>
+                            )}
+
+                            {settingsTab === 'share' && (
+                                <section className="pane">
+                                    <h4>共享文件夹</h4>
+                                    <p className="hint">
+                                        同事收到链接后，用浏览器即可浏览和下载；开启“允许上传”后，同事也能把文件放进这个文件夹。
+                                    </p>
+                                    <label className="field">
+                                        <span>共享目录</span>
+                                        <div className="inline">
+                                            <input
+                                                value={shareDir}
+                                                onChange={(e) => setShareDir(e.target.value)}
+                                                placeholder="选择要共享的文件夹"
+                                                disabled={!!shareInfo?.running || shareBusy}
+                                            />
+                                            <button
+                                                className="btn"
+                                                disabled={!!shareInfo?.running || shareBusy}
+                                                onClick={pickShareDir}
+                                            >
+                                                选择
+                                            </button>
+                                        </div>
+                                    </label>
+                                    <div className="inline">
+                                        <label className="field" style={{flex: 1}}>
+                                            <span>端口</span>
+                                            <input
+                                                type="number"
+                                                min={1}
+                                                max={65535}
+                                                value={sharePort}
+                                                onChange={(e) => setSharePort(Number(e.target.value) || 0)}
+                                                disabled={!!shareInfo?.running || shareBusy}
+                                            />
                                         </label>
+                                        <label className="field row" style={{alignSelf: 'flex-end'}}>
+                                            <input
+                                                type="checkbox"
+                                                checked={shareAllowUpload}
+                                                onChange={(e) => setShareAllowUpload(e.target.checked)}
+                                                disabled={!!shareInfo?.running || shareBusy}
+                                            />
+                                            <span>允许对方上传</span>
+                                        </label>
+                                    </div>
+                                    <div className="inline">
+                                        <button
+                                            className="btn primary"
+                                            disabled={shareBusy || !!shareInfo?.running}
+                                            onClick={startShare}
+                                        >
+                                            {shareBusy ? '处理中…' : '开始共享'}
+                                        </button>
+                                        <button
+                                            className="btn"
+                                            disabled={shareBusy || !shareInfo?.running}
+                                            onClick={stopShare}
+                                        >
+                                            停止共享
+                                        </button>
+                                    </div>
+                                    {shareInfo?.running ? (
+                                        <>
+                                            <div className="divider">共享链接</div>
+                                            {(shareInfo.urls || []).map((u) => (
+                                                <div className="share-url" key={u}>
+                                                    <span className="share-url-text" title={u}>
+                                                        {u}
+                                                    </span>
+                                                    <button className="link" onClick={() => copyText(u)}>
+                                                        复制
+                                                    </button>
+                                                    <button className="link" onClick={() => OpenURL(u).catch(() => undefined)}>
+                                                        打开
+                                                    </button>
+                                                </div>
+                                            ))}
+                                            <p className="hint">
+                                                链接里带有随机访问令牌，拿到链接的人都能浏览
+                                                {shareInfo.allowUpload ? '、下载和上传' : '和下载'}
+                                                。停止共享后链接立即失效，重新开始会生成新链接。
+                                            </p>
+                                        </>
+                                    ) : (
+                                        <p className="hint">
+                                            未开始共享。选择文件夹后点「开始共享」；首次使用需要在防火墙放行 TCP{' '}
+                                            {sharePort || 2427}。
+                                        </p>
+                                    )}
+                                </section>
+                            )}
+
+                            {settingsTab === 'network' && (
+                                <>
+                                    <section className="pane">
+                                        <h4>发现用户</h4>
+                                        <div className="inline">
+                                            <input
+                                                value={scanTarget}
+                                                onChange={(e) => setScanTarget(e.target.value)}
+                                                placeholder="扫描网段，如 192.168.1. 或 192.168.1.0/24"
+                                                disabled={!running}
+                                            />
+                                            <button className="btn" onClick={doScan} disabled={!running}>
+                                                扫描
+                                            </button>
+                                        </div>
+                                        <div className="inline">
+                                            <input
+                                                value={peerIp}
+                                                onChange={(e) => setPeerIp(e.target.value)}
+                                                onKeyDown={(e) => {
+                                                    if (e.key === 'Enter' && peerIp.trim()) addPeer();
+                                                }}
+                                                placeholder="单机直连 IP"
+                                                disabled={!running}
+                                            />
+                                            <button className="btn" onClick={() => addPeer()} disabled={!running || !peerIp.trim()}>
+                                                直连
+                                            </button>
+                                        </div>
+                                        <p className="hint">同一 VLAN 会自动发现；跨网段时用扫描或直连。</p>
+                                    </section>
+
+                                    <section className="pane">
+                                        <h4>夜间断网</h4>
                                         <label className="field row">
                                             <input
                                                 type="checkbox"
-                                                checked={autoReceive}
+                                                checked={nightOffEnabled}
                                                 onChange={(e) => {
-                                                    setAutoReceive(e.target.checked);
-                                                    persist(name, downloadDir, e.target.checked, myAvatar, trayMode);
+                                                    setNightOffEnabled(e.target.checked);
+                                                    saveCfg({nightOffEnabled: e.target.checked});
                                                 }}
                                             />
-                                            <span>自动接收文件</span>
+                                            <span>启用（到点自动断网；需点下方「应用」写入计划任务）</span>
                                         </label>
-                                        <p className="hint">修改后需先停止再启动引擎才会生效。</p>
-
-                                        <div className="divider">聊天记录</div>
-                                        <div className="field row">
-                                            <button
-                                                className="btn"
-                                                onClick={() => {
-                                                    setConvs({});
-                                                    ClearHistory().catch(() => undefined);
+                                        <label className="field">
+                                            <span>网卡</span>
+                                            <select
+                                                className="select"
+                                                value={nightOffAdapter}
+                                                onChange={(e) => {
+                                                    setNightOffAdapter(e.target.value);
+                                                    saveCfg({nightOffAdapter: e.target.value});
                                                 }}
                                             >
-                                                清空聊天记录
-                                            </button>
-                                            <span className="muted">保存在本机</span>
-                                        </div>
-                                    </section>
-                                )}
-
-                                {settingsTab === 'share' && (
-                                    <section className="pane">
-                                        <h4>共享文件夹</h4>
-                                        <p className="hint">
-                                            同事收到链接后，用浏览器即可浏览和下载；开启“允许上传”后，同事也能把文件放进这个文件夹。
-                                        </p>
-                                        <label className="field">
-                                            <span>共享目录</span>
-                                            <div className="inline">
-                                                <input
-                                                    value={shareDir}
-                                                    onChange={(e) => setShareDir(e.target.value)}
-                                                    placeholder="选择要共享的文件夹"
-                                                    disabled={!!shareInfo?.running || shareBusy}
-                                                />
-                                                <button className="btn" disabled={!!shareInfo?.running || shareBusy} onClick={pickShareDir}>
-                                                    选择
-                                                </button>
-                                            </div>
+                                                <option value="">请选择网卡</option>
+                                                {adapters.map((ad) => (
+                                                    <option key={ad.index} value={String(ad.index)}>
+                                                        {ad.name} — {ad.desc}（{ad.status}）
+                                                    </option>
+                                                ))}
+                                            </select>
                                         </label>
                                         <div className="inline">
                                             <label className="field" style={{flex: 1}}>
-                                                <span>端口</span>
+                                                <span>断网时间</span>
                                                 <input
-                                                    type="number"
-                                                    min={1}
-                                                    max={65535}
-                                                    value={sharePort}
-                                                    onChange={(e) => setSharePort(Number(e.target.value) || 0)}
-                                                    disabled={!!shareInfo?.running || shareBusy}
+                                                    type="time"
+                                                    value={nightOffStart}
+                                                    onChange={(e) => {
+                                                        setNightOffStart(e.target.value);
+                                                        saveCfg({nightOffStart: e.target.value});
+                                                    }}
                                                 />
                                             </label>
-                                            <label className="field row" style={{alignSelf: 'flex-end'}}>
+                                            <label className="field" style={{flex: 1}}>
+                                                <span>恢复时间</span>
                                                 <input
-                                                    type="checkbox"
-                                                    checked={shareAllowUpload}
-                                                    onChange={(e) => setShareAllowUpload(e.target.checked)}
-                                                    disabled={!!shareInfo?.running || shareBusy}
+                                                    type="time"
+                                                    value={nightOffEnd}
+                                                    onChange={(e) => {
+                                                        setNightOffEnd(e.target.value);
+                                                        saveCfg({nightOffEnd: e.target.value});
+                                                    }}
                                                 />
-                                                <span>允许对方上传</span>
                                             </label>
                                         </div>
                                         <div className="inline">
-                                            <button className="btn primary" disabled={shareBusy || !!shareInfo?.running} onClick={startShare}>
-                                                {shareBusy ? '处理中…' : '开始共享'}
+                                            <button
+                                                className="btn primary"
+                                                disabled={nightOffBusy || !nightOffAdapter}
+                                                onClick={applyNightOff}
+                                            >
+                                                {nightOffBusy ? '处理中…' : nightOffInstalled ? '更新定时任务' : '应用（需要管理员）'}
                                             </button>
-                                            <button className="btn" disabled={shareBusy || !shareInfo?.running} onClick={stopShare}>
-                                                停止共享
-                                            </button>
-                                        </div>
-                                        {shareInfo?.running ? (
-                                            <>
-                                                <div className="divider">共享链接</div>
-                                                {(shareInfo.urls || []).map((u) => (
-                                                    <div className="share-url" key={u}>
-                                                        <span className="share-url-text" title={u}>{u}</span>
-                                                        <button className="link" onClick={() => copyText(u)}>复制</button>
-                                                        <button className="link" onClick={() => OpenURL(u).catch(() => undefined)}>打开</button>
-                                                    </div>
-                                                ))}
-                                                <p className="hint">
-                                                    链接里带有随机访问令牌，拿到链接的人都能浏览{shareInfo.allowUpload ? '、下载和上传' : '和下载'}。停止共享后链接立即失效，重新开始会生成新链接。
-                                                </p>
-                                            </>
-                                        ) : (
-                                            <p className="hint">
-                                                未开始共享。选择文件夹后点「开始共享」；首次使用需要在防火墙放行 TCP {sharePort || 2427}。
-                                            </p>
-                                        )}
-                                    </section>
-                                )}
-
-                                {settingsTab === 'network' && (
-                                    <>
-                                        <section className="pane">
-                                            <h4>发现用户</h4>
-                                            <div className="inline">
-                                                <input
-                                                    value={scanTarget}
-                                                    onChange={(e) => setScanTarget(e.target.value)}
-                                                    placeholder="扫描网段，如 192.168.1. 或 192.168.1.0/24"
-                                                    disabled={!running}
-                                                />
-                                                <button className="btn" onClick={doScan} disabled={!running}>扫描</button>
-                                            </div>
-                                            <div className="inline">
-                                                <input
-                                                    value={peerIp}
-                                                    onChange={(e) => setPeerIp(e.target.value)}
-                                                    placeholder="单机直连 IP"
-                                                    disabled={!running}
-                                                />
-                                                <button className="btn" onClick={addPeer} disabled={!running || !peerIp.trim()}>直连</button>
-                                            </div>
-                                            <p className="hint">同一 VLAN 会自动发现；跨网段时用扫描或直连。</p>
-                                        </section>
-
-                                        <section className="pane">
-                                            <h4>夜间断网</h4>
-                                            <label className="field row">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={nightOffEnabled}
-                                                    onChange={(e) => {
-                                                        setNightOffEnabled(e.target.checked);
-                                                        saveCfg({nightOffEnabled: e.target.checked});
-                                                    }}
-                                                />
-                                                <span>启用（到点自动断网；需点下方「应用」写入计划任务）</span>
-                                            </label>
-                                            <label className="field">
-                                                <span>网卡</span>
-                                                <select
-                                                    className="select"
-                                                    value={nightOffAdapter}
-                                                    onChange={(e) => {
-                                                        setNightOffAdapter(e.target.value);
-                                                        saveCfg({nightOffAdapter: e.target.value});
-                                                    }}
-                                                >
-                                                    <option value="">请选择网卡</option>
-                                                    {adapters.map((ad) => (
-                                                        <option key={ad.index} value={String(ad.index)}>
-                                                            {ad.name} — {ad.desc}（{ad.status}）
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                            </label>
-                                            <div className="inline">
-                                                <label className="field" style={{flex: 1}}>
-                                                    <span>断网时间</span>
-                                                    <input
-                                                        type="time"
-                                                        value={nightOffStart}
-                                                        onChange={(e) => {
-                                                            setNightOffStart(e.target.value);
-                                                            saveCfg({nightOffStart: e.target.value});
-                                                        }}
-                                                    />
-                                                </label>
-                                                <label className="field" style={{flex: 1}}>
-                                                    <span>恢复时间</span>
-                                                    <input
-                                                        type="time"
-                                                        value={nightOffEnd}
-                                                        onChange={(e) => {
-                                                            setNightOffEnd(e.target.value);
-                                                            saveCfg({nightOffEnd: e.target.value});
-                                                        }}
-                                                    />
-                                                </label>
-                                            </div>
-                                            <div className="inline">
-                                                <button className="btn primary" disabled={nightOffBusy || !nightOffAdapter} onClick={applyNightOff}>
-                                                    {nightOffBusy ? '处理中…' : nightOffInstalled ? '更新定时任务' : '应用（需要管理员）'}
-                                                </button>
-                                                <button className="btn" disabled={nightOffBusy || !nightOffInstalled} onClick={removeNightOff}>
-                                                    取消定时任务
-                                                </button>
-                                            </div>
-                                            <div className="inline">
-                                                <button className="btn" disabled={nightOffBusy || !nightOffAdapter} onClick={() => nightOffNow(false)}>
-                                                    立即断网
-                                                </button>
-                                                <button className="btn" disabled={nightOffBusy || !nightOffAdapter} onClick={() => nightOffNow(true)}>
-                                                    立即恢复
-                                                </button>
-                                                <span className="muted" style={{alignSelf: 'center'}}>测试用，会弹 UAC</span>
-                                            </div>
-                                            <p className="hint">
-                                                {nightOffInstalled
-                                                    ? `已生效：每天 ${nightOffStart} 禁用「${nightOffAdapterName}」，${nightOffEnd} 恢复（由 Windows 计划任务执行，内网通关闭也会生效）`
-                                                    : '未安装。点「应用」会弹出 UAC，请允许管理员权限。'}
-                                            </p>
-                                            <p className="hint">
-                                                {lastRuns.disableTime || lastRuns.enableTime
-                                                    ? `最近执行：断网 ${lastRuns.disableTime || '—'} → ${lastRuns.disableStatus || '—'}　｜　恢复 ${lastRuns.enableTime || '—'} → ${lastRuns.enableStatus || '—'}`
-                                                    : '最近没有执行记录'}
-                                            </p>
-                                        </section>
-                                    </>
-                                )}
-
-                                {settingsTab === 'system' && (
-                                    <section className="pane">
-                                        <h4>启动与运行</h4>
-                                        <label className="field row">
-                                            <input
-                                                type="checkbox"
-                                                checked={trayMode}
-                                                onChange={(e) => {
-                                                    setTrayMode(e.target.checked);
-                                                    persist(name, downloadDir, autoReceive, myAvatar, e.target.checked);
-                                                }}
-                                            />
-                                            <span>关闭窗口时最小化到托盘（右键托盘图标可退出）</span>
-                                        </label>
-                                        <label className="field row">
-                                            <input
-                                                type="checkbox"
-                                                checked={autostart}
-                                                onChange={(e) => {
-                                                    const v = e.target.checked;
-                                                    setAutostart(v);
-                                                    SetAutostart(v).catch((err: any) => {
-                                                        setAutostart(!v);
-                                                        setError(String(err));
-                                                    });
-                                                }}
-                                            />
-                                            <span>开机自动启动（启动后留在托盘）</span>
-                                        </label>
-
-                                        <div className="divider">服务状态</div>
-                                        <div className="field row">
-                                            <span className={running ? 'dot on' : 'dot'} />
-                                            <span>{running ? '正在运行' : '已停止'}</span>
-                                            <button className={running ? 'btn stop' : 'btn primary'} onClick={toggle}>
-                                                {running ? '停止' : '启动'}
+                                            <button
+                                                className="btn"
+                                                disabled={nightOffBusy || !nightOffInstalled}
+                                                onClick={removeNightOff}
+                                            >
+                                                取消定时任务
                                             </button>
                                         </div>
+                                        <div className="inline">
+                                            <button
+                                                className="btn"
+                                                disabled={nightOffBusy || !nightOffAdapter}
+                                                onClick={() => nightOffNow(false)}
+                                            >
+                                                立即断网
+                                            </button>
+                                            <button
+                                                className="btn"
+                                                disabled={nightOffBusy || !nightOffAdapter}
+                                                onClick={() => nightOffNow(true)}
+                                            >
+                                                立即恢复
+                                            </button>
+                                            <span className="muted" style={{alignSelf: 'center'}}>
+                                                测试用，会弹 UAC
+                                            </span>
+                                        </div>
+                                        <p className="hint">
+                                            {nightOffInstalled
+                                                ? `已生效：每天 ${nightOffStart} 禁用「${nightOffAdapterName}」，${nightOffEnd} 恢复（由 Windows 计划任务执行，内网通关闭也会生效）`
+                                                : '未安装。点「应用」会弹出 UAC，请允许管理员权限。'}
+                                        </p>
+                                        <p className="hint">
+                                            {lastRuns.disableTime || lastRuns.enableTime
+                                                ? `最近执行：断网 ${lastRuns.disableTime || '—'} → ${lastRuns.disableStatus || '—'}　｜　恢复 ${lastRuns.enableTime || '—'} → ${lastRuns.enableStatus || '—'}`
+                                                : '最近没有执行记录'}
+                                        </p>
                                     </section>
-                                )}
-                            </div>
+                                </>
+                            )}
+
+                            {settingsTab === 'system' && (
+                                <section className="pane">
+                                    <h4>启动与运行</h4>
+                                    <label className="field row">
+                                        <input
+                                            type="checkbox"
+                                            checked={trayMode}
+                                            onChange={(e) => {
+                                                setTrayMode(e.target.checked);
+                                                persist(name, downloadDir, autoReceive, myAvatar, e.target.checked);
+                                            }}
+                                        />
+                                        <span>关闭窗口时最小化到托盘（右键托盘图标可退出）</span>
+                                    </label>
+                                    <label className="field row">
+                                        <input
+                                            type="checkbox"
+                                            checked={autostart}
+                                            onChange={(e) => {
+                                                const v = e.target.checked;
+                                                setAutostart(v);
+                                                SetAutostart(v).catch((err: any) => {
+                                                    setAutostart(!v);
+                                                    setError(String(err));
+                                                });
+                                            }}
+                                        />
+                                        <span>开机自动启动（启动后留在托盘）</span>
+                                    </label>
+
+                                    <div className="divider">提示音效</div>
+                                    <label className="field row">
+                                        <input
+                                            type="checkbox"
+                                            checked={soundEnabled}
+                                            onChange={(e) => setSoundEnabled(e.target.checked)}
+                                        />
+                                        <span>启用新消息与上线提示音</span>
+                                    </label>
+                                    <label className="field row">
+                                        <input
+                                            type="checkbox"
+                                            checked={clickSoundEnabled}
+                                            onChange={(e) => setClickSoundEnabled(e.target.checked)}
+                                        />
+                                        <span>启用界面按钮点击音效</span>
+                                    </label>
+
+                                    <div className="divider">服务状态</div>
+                                    <div className="field row">
+                                        <span className={running ? 'dot on' : 'dot'} />
+                                        <span>{running ? '正在运行' : '已停止'}</span>
+                                        <button className={running ? 'btn stop' : 'btn primary'} onClick={toggle}>
+                                            {running ? '停止' : '启动'}
+                                        </button>
+                                    </div>
+                                </section>
+                            )}
                         </div>
+                    </div>
                 </main>
             )}
         </div>

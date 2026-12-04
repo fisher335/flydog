@@ -21,11 +21,17 @@ type Member struct {
 // MemberTable is a concurrency-safe set of peers keyed by ip:port.
 type MemberTable struct {
 	mu sync.RWMutex
-	m  map[string]*Member
+	m  map[string]*memberEntry
+}
+
+type memberEntry struct {
+	member Member
+	miss   int
+	pinned bool // discovered via unicast Scan/AddPeer or TCP peer channel
 }
 
 func newMemberTable() *MemberTable {
-	return &MemberTable{m: make(map[string]*Member)}
+	return &MemberTable{m: make(map[string]*memberEntry)}
 }
 
 func (t *MemberTable) key(ip string, port int) string {
@@ -56,6 +62,13 @@ func itoa(i int) string {
 
 // Upsert adds or refreshes a member and reports whether it changed.
 func (t *MemberTable) Upsert(m Member) (Member, bool) {
+	return t.UpsertWithPinned(m, false)
+}
+
+// UpsertWithPinned adds or refreshes a member; once marked pinned (e.g.
+// discovered via unicast scan, manual AddPeer, or TCP peer channel), the flag
+// is sticky until the member leaves or expires.
+func (t *MemberTable) UpsertWithPinned(m Member, pinned bool) (Member, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	k := t.key(m.IP, m.Port)
@@ -63,17 +76,25 @@ func (t *MemberTable) Upsert(m Member) (Member, bool) {
 	if !ok {
 		cp := m
 		cp.LastSeen = time.Now()
-		t.m[k] = &cp
+		t.m[k] = &memberEntry{member: cp, pinned: pinned}
 		return cp, true
 	}
-	changed := cur.Name != m.Name || cur.Host != m.Host || cur.Absence != m.Absence || cur.UTF8 != m.UTF8 || cur.Group != m.Group
-	cur.Name = m.Name
-	cur.Group = m.Group
-	cur.Host = m.Host
-	cur.Absence = m.Absence
-	cur.UTF8 = m.UTF8
-	cur.LastSeen = time.Now()
-	return *cur, changed
+	changed := cur.member.Name != m.Name ||
+		cur.member.Host != m.Host ||
+		cur.member.Absence != m.Absence ||
+		cur.member.UTF8 != m.UTF8 ||
+		cur.member.Group != m.Group
+	cur.member.Name = m.Name
+	cur.member.Group = m.Group
+	cur.member.Host = m.Host
+	cur.member.Absence = m.Absence
+	cur.member.UTF8 = m.UTF8
+	cur.member.LastSeen = time.Now()
+	cur.miss = 0
+	if pinned {
+		cur.pinned = true
+	}
+	return cur.member, changed
 }
 
 // Remove drops a member.
@@ -89,7 +110,7 @@ func (t *MemberTable) List() []Member {
 	defer t.mu.RUnlock()
 	out := make([]Member, 0, len(t.m))
 	for _, v := range t.m {
-		out = append(out, *v)
+		out = append(out, v.member)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Name == out[j].Name {
@@ -100,13 +121,49 @@ func (t *MemberTable) List() []Member {
 	return out
 }
 
+func (t *MemberTable) snapshot() []memberEntry {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	out := make([]memberEntry, 0, len(t.m))
+	for _, v := range t.m {
+		out = append(out, *v)
+	}
+	return out
+}
+
 // Expire removes members not seen for longer than ttl and returns the count.
 func (t *MemberTable) Expire(ttl time.Duration) int {
+	return t.ExpireWithPinned(ttl, ttl)
+}
+
+// ExpireWithPinned removes non-pinned members after defaultTTL and pinned
+// (scanned / manually added / TCP) members after pinnedTTL.
+func (t *MemberTable) ExpireWithPinned(defaultTTL, pinnedTTL time.Duration) int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	n := 0
 	for k, v := range t.m {
-		if time.Since(v.LastSeen) > ttl {
+		age := time.Since(v.member.LastSeen)
+		if v.pinned {
+			if age > pinnedTTL {
+				v.miss++
+				// Debounce: mark away only after a few consecutive missed
+				// refreshes, not on a single lost probe.
+				if v.miss >= 3 && !v.member.Absence {
+					v.member.Absence = true
+					n++
+				}
+				// Eventually drop peers that never come back (bound growth).
+				if v.miss >= 120 {
+					delete(t.m, k)
+					n++
+				}
+			} else {
+				v.miss = 0
+			}
+			continue
+		}
+		if age > defaultTTL {
 			delete(t.m, k)
 			n++
 		}
@@ -122,5 +179,5 @@ func (t *MemberTable) Lookup(ip string, port int) (Member, bool) {
 	if !ok {
 		return Member{}, false
 	}
-	return *v, true
+	return v.member, true
 }
